@@ -37,21 +37,41 @@
 #endif
 #include "colmap/exe/sfm.h"
 #include "colmap/exe/vocab_tree.h"
+#include "colmap/util/cancellation.h"
 #include "colmap/util/oiio_utils.h"
-#include "colmap/util/signal_handler.h"
 #include "colmap/util/string.h"
 #include "colmap/util/sysinfo.h"
 #include "colmap/util/version.h"
+
+#include <functional>
+#include <memory>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
 
 #ifdef _OPENMP
 #include <omp.h>
 #endif
 
-#include <set>
-
 namespace {
 
 using command_func_t = std::function<int(int, char**)>;
+
+constexpr bool kSupportsGracefulShutdown = true;
+
+struct Command {
+  Command(std::string name,
+          command_func_t function,
+          const bool supports_graceful_shutdown = false)
+      : name(std::move(name)),
+        function(std::move(function)),
+        supports_graceful_shutdown(supports_graceful_shutdown) {}
+
+  std::string name;
+  command_func_t function;
+  bool supports_graceful_shutdown;
+};
 
 void ShowVersion() {
   std::cout << colmap::GetVersionInfo() << " (" << colmap::GetBuildInfo()
@@ -106,8 +126,7 @@ int RunSystemInfo(int argc, char** argv) {
   return EXIT_SUCCESS;
 }
 
-void ShowHelp(
-    const std::vector<std::pair<std::string, command_func_t>>& commands) {
+void ShowHelp(const std::vector<Command>& commands) {
   ShowVersion();
 
   std::cout << "Usage:\n";
@@ -201,7 +220,7 @@ void ShowHelp(
 
   std::set<std::string> available;
   for (const auto& command : commands) {
-    available.insert(command.first);
+    available.insert(command.name);
   }
 
   std::cout << "Available commands:\n";
@@ -230,8 +249,8 @@ void ShowHelp(
 
   std::vector<std::string> others;
   for (const auto& command : commands) {
-    if (printed.count(command.first) == 0) {
-      others.push_back(command.first);
+    if (printed.count(command.name) == 0) {
+      others.push_back(command.name);
     }
   }
   if (!others.empty()) {
@@ -248,16 +267,15 @@ void ShowHelp(
 int main(int argc, char** argv) {
   colmap::InitializeGlog(argv);
   colmap::EnsureOpenImageIOInitialized();
-  // Install cooperative SIGINT/SIGTERM handlers so long-running commands can
-  // shut down cleanly and save partial results (see util/signal_handler.h and
-  // memory/process_contract.md §8).
-  colmap::InstallInterruptHandlers();
 
-  std::vector<std::pair<std::string, command_func_t>> commands;
+  std::vector<Command> commands;
   commands.emplace_back("gui", &colmap::RunGraphicalUserInterface);
+  // The automatic reconstructor installs its handler after parsing the mapper
+  // type, since only incremental mapping supports resumable shutdown.
   commands.emplace_back("automatic_reconstructor",
                         &colmap::RunAutomaticReconstructor);
-  commands.emplace_back("bundle_adjuster", &colmap::RunBundleAdjuster);
+  commands.emplace_back(
+      "bundle_adjuster", &colmap::RunBundleAdjuster, kSupportsGracefulShutdown);
   commands.emplace_back("color_extractor", &colmap::RunColorExtractor);
   commands.emplace_back("database_cleaner", &colmap::RunDatabaseCleaner);
   commands.emplace_back("database_creator", &colmap::RunDatabaseCreator);
@@ -267,23 +285,41 @@ int main(int argc, char** argv) {
                         &colmap::RunAdvancingFrontMesher);
   commands.emplace_back("delaunay_mesher", &colmap::RunDelaunayMesher);
 #endif
-  commands.emplace_back("exhaustive_matcher", &colmap::RunExhaustiveMatcher);
-  commands.emplace_back("feature_extractor", &colmap::RunFeatureExtractor);
-  commands.emplace_back("feature_importer", &colmap::RunFeatureImporter);
-  commands.emplace_back("geometric_verifier", &colmap::RunGeometricVerifier);
+  commands.emplace_back("exhaustive_matcher",
+                        &colmap::RunExhaustiveMatcher,
+                        kSupportsGracefulShutdown);
+  commands.emplace_back("feature_extractor",
+                        &colmap::RunFeatureExtractor,
+                        kSupportsGracefulShutdown);
+  commands.emplace_back("feature_importer",
+                        &colmap::RunFeatureImporter,
+                        kSupportsGracefulShutdown);
+  commands.emplace_back("geometric_verifier",
+                        &colmap::RunGeometricVerifier,
+                        kSupportsGracefulShutdown);
   commands.emplace_back("global_mapper", &colmap::RunGlobalMapper);
   commands.emplace_back("guided_geometric_verifier",
-                        &colmap::RunGuidedGeometricVerifier);
+                        &colmap::RunGuidedGeometricVerifier,
+                        kSupportsGracefulShutdown);
   commands.emplace_back("hierarchical_mapper", &colmap::RunHierarchicalMapper);
   commands.emplace_back("image_deleter", &colmap::RunImageDeleter);
   commands.emplace_back("image_filterer", &colmap::RunImageFilterer);
-  commands.emplace_back("image_rectifier", &colmap::RunImageRectifier);
-  commands.emplace_back("image_registrator", &colmap::RunImageRegistrator);
-  commands.emplace_back("image_undistorter", &colmap::RunImageUndistorter);
+  commands.emplace_back(
+      "image_rectifier", &colmap::RunImageRectifier, kSupportsGracefulShutdown);
+  commands.emplace_back("image_registrator",
+                        &colmap::RunImageRegistrator,
+                        kSupportsGracefulShutdown);
+  commands.emplace_back("image_undistorter",
+                        &colmap::RunImageUndistorter,
+                        kSupportsGracefulShutdown);
   commands.emplace_back("image_undistorter_standalone",
-                        &colmap::RunImageUndistorterStandalone);
-  commands.emplace_back("mapper", &colmap::RunMapper);
-  commands.emplace_back("matches_importer", &colmap::RunMatchesImporter);
+                        &colmap::RunImageUndistorterStandalone,
+                        kSupportsGracefulShutdown);
+  commands.emplace_back(
+      "mapper", &colmap::RunMapper, kSupportsGracefulShutdown);
+  commands.emplace_back("matches_importer",
+                        &colmap::RunMatchesImporter,
+                        kSupportsGracefulShutdown);
 #if defined(COLMAP_MVS_ENABLED)
   commands.emplace_back("mesh_simplifier", &colmap::RunMeshSimplifier);
   commands.emplace_back("mesh_texturer", &colmap::RunMeshTexturer);
@@ -300,29 +336,43 @@ int main(int argc, char** argv) {
   commands.emplace_back("model_splitter", &colmap::RunModelSplitter);
   commands.emplace_back("model_transformer", &colmap::RunModelTransformer);
 #if defined(COLMAP_MVS_ENABLED)
-  commands.emplace_back("patch_match_stereo", &colmap::RunPatchMatchStereo);
+  commands.emplace_back("patch_match_stereo",
+                        &colmap::RunPatchMatchStereo,
+                        kSupportsGracefulShutdown);
 #endif
   commands.emplace_back("point_filtering", &colmap::RunPointFiltering);
-  commands.emplace_back("point_triangulator", &colmap::RunPointTriangulator);
+  commands.emplace_back("point_triangulator",
+                        &colmap::RunPointTriangulator,
+                        kSupportsGracefulShutdown);
   commands.emplace_back("mapper_advisor", &colmap::RunMapperAdvisor);
-  commands.emplace_back("pose_prior_mapper", &colmap::RunPosePriorMapper);
+  commands.emplace_back("pose_prior_mapper",
+                        &colmap::RunPosePriorMapper,
+                        kSupportsGracefulShutdown);
 #if defined(COLMAP_MVS_ENABLED)
   commands.emplace_back("poisson_mesher", &colmap::RunPoissonMesher);
 #endif
   commands.emplace_back("project_generator", &colmap::RunProjectGenerator);
   commands.emplace_back("rig_configurator", &colmap::RunRigConfigurator);
   commands.emplace_back("rotation_averager", &colmap::RunRotationAverager);
-  commands.emplace_back("sequential_matcher", &colmap::RunSequentialMatcher);
-  commands.emplace_back("spatial_matcher", &colmap::RunSpatialMatcher);
+  commands.emplace_back("sequential_matcher",
+                        &colmap::RunSequentialMatcher,
+                        kSupportsGracefulShutdown);
+  commands.emplace_back(
+      "spatial_matcher", &colmap::RunSpatialMatcher, kSupportsGracefulShutdown);
   commands.emplace_back("system_info", &RunSystemInfo);
 #if defined(COLMAP_MVS_ENABLED)
-  commands.emplace_back("stereo_fusion", &colmap::RunStereoFuser);
+  commands.emplace_back(
+      "stereo_fusion", &colmap::RunStereoFuser, kSupportsGracefulShutdown);
 #endif
-  commands.emplace_back("transitive_matcher", &colmap::RunTransitiveMatcher);
+  commands.emplace_back("transitive_matcher",
+                        &colmap::RunTransitiveMatcher,
+                        kSupportsGracefulShutdown);
   commands.emplace_back("view_graph_calibrator",
                         &colmap::RunViewGraphCalibrator);
   commands.emplace_back("vocab_tree_builder", &colmap::RunVocabTreeBuilder);
-  commands.emplace_back("vocab_tree_matcher", &colmap::RunVocabTreeMatcher);
+  commands.emplace_back("vocab_tree_matcher",
+                        &colmap::RunVocabTreeMatcher,
+                        kSupportsGracefulShutdown);
   commands.emplace_back("vocab_tree_retriever", &colmap::RunVocabTreeRetriever);
 
   if (argc == 1) {
@@ -339,14 +389,14 @@ int main(int argc, char** argv) {
     ShowVersion();
     return EXIT_SUCCESS;
   } else {
-    command_func_t matched_command_func = nullptr;
-    for (const auto& command_func : commands) {
-      if (command == command_func.first) {
-        matched_command_func = command_func.second;
+    const Command* matched_command = nullptr;
+    for (const auto& registered_command : commands) {
+      if (command == registered_command.name) {
+        matched_command = &registered_command;
         break;
       }
     }
-    if (matched_command_func == nullptr) {
+    if (matched_command == nullptr) {
       LOG(ERROR) << colmap::StringPrintf(
           "Command `%s` not recognized. To list the "
           "available commands, run `colmap help`.",
@@ -356,18 +406,19 @@ int main(int argc, char** argv) {
       int command_argc = argc - 1;
       char** command_argv = &argv[1];
       command_argv[0] = argv[0];
-      const int command_exit_code =
-          matched_command_func(command_argc, command_argv);
-      // Uniform process contract: if the command was interrupted by a signal
-      // (and reported success on its partial work), surface the signal's exit
-      // code (130 for SIGINT, 143 for SIGTERM) so orchestrators don't read an
-      // interrupted run as a clean success. A command that already reported its
-      // own non-zero status is left untouched. See util/signal_handler.h.
-      if (command_exit_code == EXIT_SUCCESS &&
-          colmap::IsInterruptRequested()) {
-        return colmap::GetInterruptExitCode();
+      std::unique_ptr<colmap::ScopedSignalHandler> signal_handler;
+      if (matched_command->supports_graceful_shutdown) {
+        signal_handler = std::make_unique<colmap::ScopedSignalHandler>();
       }
-      return command_exit_code;
+
+      const int exit_code =
+          matched_command->function(command_argc, command_argv);
+      if (signal_handler && signal_handler->ReceivedSignal() != 0) {
+        LOG(INFO) << "Graceful shutdown completed after receiving signal "
+                  << signal_handler->ReceivedSignal();
+        return signal_handler->GetExitCode();
+      }
+      return exit_code;
     }
   }
 

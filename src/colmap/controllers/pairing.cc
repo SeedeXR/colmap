@@ -33,31 +33,32 @@
 #include "colmap/geometry/gps.h"
 #include "colmap/retrieval/resources.h"
 #include "colmap/util/file.h"
+#include "colmap/util/hash_containers.h"
 #include "colmap/util/logging.h"
 #include "colmap/util/misc.h"
 #include "colmap/util/progress.h"
 #include "colmap/util/timer.h"
 
 #include <fstream>
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 #include <faiss/IndexFlat.h>
+#ifdef _OPENMP
 #include <omp.h>
+#endif
 
 namespace colmap {
 namespace {
 
 std::vector<std::pair<image_t, image_t>> ReadImagePairsText(
     const std::filesystem::path& path,
-    const std::unordered_map<std::string, image_t>& image_name_to_image_id) {
+    const NodeHashMap<std::string, image_t>& image_name_to_image_id) {
   std::ifstream file(path);
   THROW_CHECK_FILE_OPEN(file, path);
 
   std::string line;
   std::vector<std::pair<image_t, image_t>> image_pairs;
-  std::unordered_set<image_pair_t> image_pairs_set;
+  FlatHashSet<image_pair_t> image_pairs_set;
   while (std::getline(file, line)) {
     StringTrim(&line);
 
@@ -118,6 +119,7 @@ bool SequentialPairingOptions::Check() const {
   CHECK_OPTION_GT(overlap, 0);
   CHECK_OPTION_GT(loop_detection_period, 0);
   CHECK_OPTION_GT(loop_detection_num_images, 0);
+  CHECK_OPTION_GE(loop_detection_min_index_distance, 0);
   CHECK_OPTION_GT(loop_detection_num_nearest_neighbors, 0);
   CHECK_OPTION_GT(loop_detection_num_checks, 0);
   return true;
@@ -238,11 +240,13 @@ std::vector<std::pair<image_t, image_t>> ExhaustivePairGenerator::Next() {
 VocabTreePairGenerator::VocabTreePairGenerator(
     const VocabTreePairingOptions& options,
     const std::shared_ptr<FeatureMatcherCache>& cache,
-    const std::vector<image_t>& query_image_ids)
+    const std::vector<image_t>& query_image_ids,
+    std::function<bool(image_t, image_t)> image_pair_filter)
     : options_(options),
       cache_(THROW_CHECK_NOTNULL(cache)),
       thread_pool_(options_.num_threads),
-      queue_(options_.num_threads) {
+      queue_(options_.num_threads),
+      image_pair_filter_(std::move(image_pair_filter)) {
   THROW_CHECK(options.Check());
   LOG(INFO) << "Generating image pairs with vocabulary tree...";
 
@@ -253,7 +257,7 @@ VocabTreePairGenerator::VocabTreePairGenerator(
     query_image_ids_ = cache_->GetImageIds();
   } else {
     // Map image names to image identifiers.
-    std::unordered_map<std::string, image_t> image_name_to_image_id;
+    NodeHashMap<std::string, image_t> image_name_to_image_id;
     image_name_to_image_id.reserve(all_image_ids.size());
     for (const auto image_id : all_image_ids) {
       const auto& image = cache_->GetImage(image_id);
@@ -294,12 +298,14 @@ VocabTreePairGenerator::VocabTreePairGenerator(
 VocabTreePairGenerator::VocabTreePairGenerator(
     const VocabTreePairingOptions& options,
     const std::shared_ptr<Database>& database,
-    const std::vector<image_t>& query_image_ids)
+    const std::vector<image_t>& query_image_ids,
+    std::function<bool(image_t, image_t)> image_pair_filter)
     : VocabTreePairGenerator(
           options,
           std::make_shared<FeatureMatcherCache>(options.CacheSize(),
                                                 THROW_CHECK_NOTNULL(database)),
-          query_image_ids) {}
+          query_image_ids,
+          std::move(image_pair_filter)) {}
 
 void VocabTreePairGenerator::Reset() {
   query_idx_ = 0;
@@ -412,7 +418,13 @@ void VocabTreePairGenerator::Query(const image_t image_id) {
           &keypoints, &descriptors, options_.max_num_features);
     }
 
-    visual_index_->Query(query_options_,
+    auto query_options = query_options_;
+    if (image_pair_filter_) {
+      query_options.image_id_filter = [this, image_id](const int candidate_id) {
+        return image_pair_filter_(image_id, candidate_id);
+      };
+    }
+    visual_index_->Query(query_options,
                          keypoints,
                          descriptors.ToFloat(),
                          &retrieval.image_scores);
@@ -435,25 +447,34 @@ SequentialPairGenerator::SequentialPairGenerator(
   image_pairs_.reserve(options_.overlap);
 
   if (options_.loop_detection) {
+    image_id_to_idx_.reserve(image_ids_.size());
+    for (size_t i = 0; i < image_ids_.size(); ++i) {
+      image_id_to_idx_.emplace(image_ids_[i], i);
+    }
     std::vector<image_t> query_image_ids;
     for (size_t i = 0; i < image_ids_.size();
          i += options_.loop_detection_period) {
       query_image_ids.push_back(image_ids_[i]);
     }
     vocab_tree_pair_generator_ = std::make_unique<VocabTreePairGenerator>(
-        options_.VocabTreeOptions(), cache_, query_image_ids);
+        options_.VocabTreeOptions(),
+        cache_,
+        query_image_ids,
+        [this](const image_t image_id1, const image_t image_id2) {
+          return IsValidLoopDetectionPair(image_id1, image_id2);
+        });
   }
 
   if (options_.expand_rig_images) {
     const std::vector<frame_t> frame_ids = cache_->GetFrameIds();
     frame_to_image_ids_.reserve(frame_ids.size());
-    image_to_frame_ids_.reserve(image_ids_.size());
+    image_to_frame_id_.reserve(image_ids_.size());
     for (const frame_t frame_id : frame_ids) {
       const Frame& frame = cache_->GetFrame(frame_id);
       auto& frame_image_ids = frame_to_image_ids_[frame_id];
       for (const data_t& data_id : frame.ImageIds()) {
         frame_image_ids.push_back(data_id.id);
-        image_to_frame_ids_[data_id.id] = frame_id;
+        image_to_frame_id_[data_id.id] = frame_id;
       }
     }
   }
@@ -480,6 +501,63 @@ bool SequentialPairGenerator::HasFinished() const {
                                      : true);
 }
 
+void SequentialPairGenerator::MaybeExpandRigImages(image_t image_id1,
+                                                   image_t image_id2) {
+  if (!options_.expand_rig_images) {
+    return;
+  }
+  const auto frame_id2_it = image_to_frame_id_.find(image_id2);
+  if (frame_id2_it != image_to_frame_id_.end()) {
+    // Pair with all images in second frame.
+    for (const image_t frame_image_id2 :
+         frame_to_image_ids_.at(frame_id2_it->second)) {
+      if (image_id1 != frame_image_id2 && image_id2 != frame_image_id2) {
+        image_pairs_.emplace_back(image_id1, frame_image_id2);
+      }
+    }
+  }
+}
+
+bool SequentialPairGenerator::IsValidSequentialNeighbor(
+    image_t image_id1, image_t image_id2) const {
+  if (!options_.expand_rig_images) {
+    return true;
+  }
+
+  const auto frame_id1_it = image_to_frame_id_.find(image_id1);
+  const auto frame_id2_it = image_to_frame_id_.find(image_id2);
+  if (frame_id1_it == image_to_frame_id_.end() ||
+      frame_id2_it == image_to_frame_id_.end()) {
+    return true;
+  }
+
+  const frame_t frame_id1 = frame_id1_it->second;
+  const frame_t frame_id2 = frame_id2_it->second;
+  if (frame_to_image_ids_.at(frame_id1).size() == 1 &&
+      frame_to_image_ids_.at(frame_id2).size() == 1) {
+    return true;
+  }
+
+  // Rig images are sorted by their sensor-prefixed names. Crossing from the
+  // end of one sensor's sequence to the beginning of the next would create
+  // a false temporal neighbor. Same-frame sensor pairs are added in Next(),
+  // and temporal pairs are expanded to the other sensors by
+  // MaybeExpandRigImages().
+  return cache_->GetImage(image_id1).CameraId() ==
+         cache_->GetImage(image_id2).CameraId();
+}
+
+bool SequentialPairGenerator::IsValidLoopDetectionPair(
+    const image_t image_id1, const image_t image_id2) const {
+  const size_t image_idx1 = image_id_to_idx_.at(image_id1);
+  const size_t image_idx2 = image_id_to_idx_.at(image_id2);
+  const size_t image_idx_distance = image_idx1 > image_idx2
+                                        ? image_idx1 - image_idx2
+                                        : image_idx2 - image_idx1;
+  return image_idx_distance >=
+         static_cast<size_t>(options_.loop_detection_min_index_distance);
+}
+
 std::vector<std::pair<image_t, image_t>> SequentialPairGenerator::Next() {
   image_pairs_.clear();
   if (image_idx_ >= image_ids_.size()) {
@@ -495,8 +573,8 @@ std::vector<std::pair<image_t, image_t>> SequentialPairGenerator::Next() {
 
   // If image is part of a rig, then pair the other images in the same frame.
   if (options_.expand_rig_images) {
-    if (const auto frame_id1_it = image_to_frame_ids_.find(image_id1);
-        frame_id1_it != image_to_frame_ids_.end()) {
+    if (const auto frame_id1_it = image_to_frame_id_.find(image_id1);
+        frame_id1_it != image_to_frame_id_.end()) {
       for (const image_t frame_image_id2 :
            frame_to_image_ids_.at(frame_id1_it->second)) {
         if (image_id1 != frame_image_id2) {
@@ -506,27 +584,14 @@ std::vector<std::pair<image_t, image_t>> SequentialPairGenerator::Next() {
     }
   }
 
-  auto MaybeExpandRigImages = [this](image_t image_id1, image_t image_id2) {
-    if (!options_.expand_rig_images) {
-      return;
-    }
-    const auto frame_id2_it = image_to_frame_ids_.find(image_id2);
-    if (frame_id2_it != image_to_frame_ids_.end()) {
-      // Pair with all images in second frame.
-      for (const image_t frame_image_id2 :
-           frame_to_image_ids_.at(frame_id2_it->second)) {
-        if (image_id1 != frame_image_id2 && image_id2 != frame_image_id2) {
-          image_pairs_.emplace_back(image_id1, frame_image_id2);
-        }
-      }
-    }
-  };
-
   for (int i = 0; i < options_.overlap; ++i) {
     if (options_.quadratic_overlap) {
       const size_t image_idx_2_quadratic = image_idx_ + (1ull << i);
       if (image_idx_2_quadratic < image_ids_.size()) {
         const image_t image_id2 = image_ids_.at(image_idx_2_quadratic);
+        if (!IsValidSequentialNeighbor(image_id1, image_id2)) {
+          continue;
+        }
         image_pairs_.emplace_back(image_id1, image_id2);
         MaybeExpandRigImages(image_id1, image_id2);
       } else {
@@ -536,6 +601,9 @@ std::vector<std::pair<image_t, image_t>> SequentialPairGenerator::Next() {
       const size_t image_idx_2 = image_idx_ + i + 1;
       if (image_idx_2 < image_ids_.size()) {
         const image_t image_id2 = image_ids_.at(image_idx_2);
+        if (!IsValidSequentialNeighbor(image_id1, image_id2)) {
+          continue;
+        }
         image_pairs_.emplace_back(image_id1, image_id2);
         MaybeExpandRigImages(image_id1, image_id2);
       } else {
@@ -615,7 +683,9 @@ SpatialPairGenerator::SpatialPairGenerator(
   index_matrix_.resize(num_positions, knn_);
   distance_squared_matrix_.resize(num_positions, knn_);
 
+#ifdef _OPENMP
   omp_set_num_threads(GetEffectiveNumThreads(options_.num_threads));
+#endif
 
   search_index.search(position_matrix.rows(),
                       position_matrix.data(),
@@ -719,11 +789,25 @@ Eigen::RowMajorMatrixXf SpatialPairGenerator::ReadPositionPriorData(
     }
   }
 
+  // Trim unused rows for images without a valid position before calculating
+  // the mean coordinate below.
+  const size_t num_populated_rows = position_idxs_.size();
+  position_matrix.conservativeResize(num_populated_rows, Eigen::NoChange);
+
   // Subtract the mean coordinate before casting to float for better numerical
-  // precision when dealing with large coordinates (e.g. GPS). For even better
-  // precision, we could also rescale the coordinates.
-  position_matrix.rowwise() -= position_matrix.colwise().mean();
-  return position_matrix.topRows(position_idxs_.size()).cast<float>();
+  // precision when dealing with large coordinates (e.g. GPS). This is
+  // particularly important for projected Cartesian coordinate systems, which
+  // can contain very large values in metres. For even better precision, we
+  // could also rescale the coordinates.
+  const Eigen::RowVector3d mean_position = position_matrix.colwise().mean();
+
+  Eigen::IOFormat vec_fmt(Eigen::FullPrecision, Eigen::DontAlignCols, ", ");
+  VLOG(1) << "Internally offsetting image pose priors by mean coordinate "
+          << mean_position.format(vec_fmt) << " prior to spatial matching.";
+
+  position_matrix.rowwise() -= mean_position;
+
+  return position_matrix.cast<float>();
 }
 
 TransitivePairGenerator::TransitivePairGenerator(
@@ -827,7 +911,7 @@ ImportedPairGenerator::ImportedPairGenerator(
 
   LOG(INFO) << "Importing image pairs...";
   const std::vector<image_t> image_ids = cache->GetImageIds();
-  std::unordered_map<std::string, image_t> image_name_to_image_id;
+  NodeHashMap<std::string, image_t> image_name_to_image_id;
   image_name_to_image_id.reserve(image_ids.size());
   for (const auto image_id : image_ids) {
     const auto& image = cache->GetImage(image_id);

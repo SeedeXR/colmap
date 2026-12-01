@@ -1,11 +1,11 @@
 [build-system]
 requires = [
     "scikit-build-core>=0.3.3",
-    "pybind11==3.0.2",
+    "pybind11==3.0.4",
     "pybind11_stubgen @ git+https://github.com/sarlinpe/pybind11-stubgen@sarlinpe/fix-2025-08-20",
     "numpy",
-    "ruff==0.15.7",
-    "clang-format==22.1.1",
+    "ruff==0.15.20",
+    "clang-format==22.1.5",
 ]
 build-backend = "scikit_build_core.build"
 
@@ -14,7 +14,7 @@ name = "pycolmap"
 # WARNING: This version must follow the MAJOR.MINOR.PATCH format. If only
 # MAJOR.MINOR is used, cibuildwheel will add a .dev0 patch version, which
 # results in releasing a pre-release version on PyPI.
-version = "4.1.0.dev0"
+version = "4.2.1"
 description = "COLMAP bindings"
 readme = "python/README.md"
 authors = [
@@ -33,6 +33,9 @@ classifiers = [
   "Programming Language :: Python :: 3 :: Only",
 ]
 
+[project.optional-dependencies]
+panorama = ["opencv-python-headless", "pillow", "tqdm"]
+
 [tool.scikit-build]
 wheel.expand-macos-universal-tags = true
 cmake.source-dir = "python/"
@@ -41,7 +44,14 @@ wheel.packages = ["python/pycolmap"]
 [tool.cibuildwheel]
 build = "cp3{10,11,12,13,14}-{macosx,manylinux,win}*"
 archs = ["auto64"]
-test-requires = "pytest>=8.0 mypy==1.19.1 enlighten==1.14.1"
+# A fresh PEP 517 isolation directory changes compiler include paths on every
+# run, preventing ccache reuse. Install the same requirements into the stable
+# cibuildwheel Python environment instead.
+build-frontend = {name = "build", args = ["--no-isolation"]}
+before-build = "python {project}/python/ci/install-build-requirements.py"
+# pillow and requests are imported by the TartanAir packaging script, whose
+# tests are otherwise silently skipped.
+test-requires = "pytest>=8.0 mypy==2.1.0 enlighten==1.14.1 pillow requests"
 test-command = """\
     python -c "import pycolmap; print(pycolmap.__version__)" && \
     cd {project} && \
@@ -59,12 +69,14 @@ before-all = "{project}/python/ci/install-colmap-macos.sh"
 
 [tool.cibuildwheel.windows]
 before-all = "pwsh -File {project}/python/ci/install-colmap-windows.ps1"
-before-build = "pip install delvewheel"
+before-build = "python {project}/python/ci/install-build-requirements.py && pip install delvewheel"
 test-command = "pwsh -File {project}/python/ci/test-colmap-windows.ps1"
 
 # Skip mypy on source files for Python 3.10. There's a bug in numpy's type
 # annotations that was fixed in version 2.3.0, but numpy stopped shipping
 # wheels for Python 3.10 in 2.3.0. This causes mypy to fail.
+# TODO: remove once support for Python 3.10 is dropped after its EOL in
+# October 2026.
 [[tool.cibuildwheel.overrides]]
 select = "cp310-{macosx,manylinux}*"
 test-command = """\
@@ -92,3 +104,25 @@ norecursedirs = [
 implicit_optional = true
 ignore_missing_imports = true
 explicit_package_bases = true
+
+# PyCOLMAP's public API is populated dynamically from the compiled extension,
+# so source-only checks cannot resolve its exported names.
+[[tool.mypy.overrides]]
+module = [
+  "benchmark.*",
+  "doc.tests.*",
+  "pycolmap",
+  "pycolmap.*",
+  "src.pycolmap.*",
+]
+disable_error_code = ["attr-defined", "name-defined"]
+
+# Stubs generated from pybind11 signatures still contain untyped overloads.
+# Some overloads differ only by NumPy shape metadata, which mypy intentionally
+# ignores when determining whether overloads overlap.
+[[tool.mypy.overrides]]
+module = ["pycolmap._core", "pycolmap._core.*"]
+check_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_defs = false
+disable_error_code = ["overload-cannot-match"]

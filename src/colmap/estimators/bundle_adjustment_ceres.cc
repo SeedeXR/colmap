@@ -35,6 +35,7 @@
 #include "colmap/estimators/cost_functions/reprojection_error.h"
 #include "colmap/estimators/cost_functions/utils.h"
 #include "colmap/util/cuda.h"
+#include "colmap/util/hash_containers.h"
 #include "colmap/util/misc.h"
 #include "colmap/util/progress.h"
 #include "colmap/util/threading.h"
@@ -141,11 +142,19 @@ ceres::Solver::Options CeresBundleAdjustmentOptions::CreateSolverOptions(
 
 #ifdef COLMAP_CUDA_ENABLED
   bool cuda_solver_enabled = false;
+  const bool cuda_solver_requested =
+      use_gpu && num_images >= min_num_images_gpu_solver;
+  const bool use_cuda_solver = cuda_solver_requested && GetNumCudaDevices() > 0;
+  if (cuda_solver_requested && !use_cuda_solver) {
+    LOG_FIRST_N(WARNING, 1)
+        << "Requested to use GPU for bundle adjustment, but no CUDA GPU is "
+           "available. Falling back to CPU-based solvers.";
+  }
 
 #if (CERES_VERSION_MAJOR >= 3 ||                                \
      (CERES_VERSION_MAJOR == 2 && CERES_VERSION_MINOR >= 2)) && \
     !defined(CERES_NO_CUDA)
-  if (use_gpu && num_images >= min_num_images_gpu_solver) {
+  if (use_cuda_solver) {
     cuda_solver_enabled = true;
     custom_solver_options.dense_linear_algebra_library_type = ceres::CUDA;
     max_num_images_direct_dense_solver = max_num_images_direct_dense_gpu_solver;
@@ -162,7 +171,7 @@ ceres::Solver::Options CeresBundleAdjustmentOptions::CreateSolverOptions(
 #if (CERES_VERSION_MAJOR >= 3 ||                                \
      (CERES_VERSION_MAJOR == 2 && CERES_VERSION_MINOR >= 3)) && \
     !defined(CERES_NO_CUDSS)
-  if (use_gpu && num_images >= min_num_images_gpu_solver) {
+  if (use_cuda_solver) {
     cuda_solver_enabled = true;
     custom_solver_options.sparse_linear_algebra_library_type =
         ceres::CUDA_SPARSE;
@@ -261,7 +270,7 @@ struct FixedGaugeWithThreePoints {
 };
 
 void FixGaugeWithThreePoints(
-    const std::unordered_map<point3D_t, size_t>& point3D_num_observations,
+    const FlatHashMap<point3D_t, size_t>& point3D_num_observations,
     Reconstruction& reconstruction,
     ceres::Problem& problem) {
   FixedGaugeWithThreePoints fixed_gauge;
@@ -302,7 +311,7 @@ void FixGaugeWithTwoCamsFromWorld(
     const BundleAdjustmentOptions& options,
     const BundleAdjustmentConfig& config,
     const std::set<image_t>& image_ids,
-    const std::unordered_map<point3D_t, size_t>& point3D_num_observations,
+    const FlatHashMap<point3D_t, size_t>& point3D_num_observations,
     Reconstruction& reconstruction,
     ceres::Problem& problem) {
   // No need to fix the Gauge if all frames are constant.
@@ -466,9 +475,9 @@ void ParameterizeRigsAndFrames(const BundleAdjustmentOptions& options,
                                const std::set<image_t>& image_ids,
                                Reconstruction& reconstruction,
                                ceres::Problem& problem) {
-  std::unordered_set<rig_t> parameterized_rig_ids;
-  std::unordered_set<sensor_t> parameterized_sensor_ids;
-  std::unordered_set<frame_t> parameterized_frame_ids;
+  FlatHashSet<rig_t> parameterized_rig_ids;
+  FlatHashSet<sensor_t> parameterized_sensor_ids;
+  FlatHashSet<frame_t> parameterized_frame_ids;
   for (const image_t image_id : image_ids) {
     Image& image = reconstruction.Image(image_id);
     parameterized_rig_ids.insert(image.FramePtr()->RigId());
@@ -539,7 +548,7 @@ void ParameterizeRigsAndFrames(const BundleAdjustmentOptions& options,
 void ParameterizePoints(
     const BundleAdjustmentOptions& options,
     const BundleAdjustmentConfig& config,
-    const std::unordered_map<point3D_t, size_t>& point3D_num_observations,
+    const FlatHashMap<point3D_t, size_t>& point3D_num_observations,
     Reconstruction& reconstruction,
     ceres::Problem& problem) {
   for (const auto& [point3D_id, num_observations] : point3D_num_observations) {
@@ -584,12 +593,32 @@ class HeartbeatIterationCallback : public ceres::IterationCallback {
   HeartbeatThrottle heartbeat_;
 };
 
+class CancellationCallback : public ceres::IterationCallback {
+ public:
+  explicit CancellationCallback(std::function<bool()> check_if_stopped)
+      : check_if_stopped_(std::move(check_if_stopped)) {}
+
+  ceres::CallbackReturnType operator()(
+      const ceres::IterationSummary&) override {
+    return check_if_stopped_ && check_if_stopped_()
+               ? ceres::SOLVER_TERMINATE_SUCCESSFULLY
+               : ceres::SOLVER_CONTINUE;
+  }
+
+ private:
+  std::function<bool()> check_if_stopped_;
+};
+
 ceres::Solver::Summary SolveWithGpuFallback(
     const BundleAdjustmentOptions& options,
     const BundleAdjustmentConfig& config,
     ceres::Problem* problem) {
+  CancellationCallback cancellation_callback(options.check_if_stopped);
   ceres::Solver::Options solver_options =
       options.ceres->CreateSolverOptions(config, *problem);
+  if (options.check_if_stopped) {
+    solver_options.callbacks.push_back(&cancellation_callback);
+  }
 
   // Liveness signal during the solve. The callback is stack-owned here and
   // outlives both Solve() calls below; Ceres holds it as a non-owning pointer.
@@ -616,6 +645,9 @@ ceres::Solver::Summary SolveWithGpuFallback(
       ceres::Solver::Options cpu_solver_options =
           cpu_options->CreateSolverOptions(config, *problem);
       cpu_solver_options.callbacks.push_back(&heartbeat_callback);
+      if (options.check_if_stopped) {
+        cpu_solver_options.callbacks.push_back(&cancellation_callback);
+      }
       ceres::Solve(cpu_solver_options, problem, &ceres_summary);
     }
   }
@@ -630,6 +662,8 @@ class DefaultBundleAdjuster : public CeresBundleAdjuster {
                         Reconstruction& reconstruction)
       : CeresBundleAdjuster(options, config),
         loss_function_(options_.ceres->CreateLossFunction()) {
+    VLOG(2) << "Creating Ceres bundle adjuster";
+
     ceres::Problem::Options problem_options;
     problem_options.loss_function_ownership = ceres::DO_NOT_TAKE_OWNERSHIP;
     problem_ = std::make_shared<ceres::Problem>(problem_options);
@@ -914,7 +948,7 @@ class DefaultBundleAdjuster : public CeresBundleAdjuster {
 
   std::set<camera_t> parameterized_camera_ids_;
   std::set<image_t> parameterized_image_ids_;
-  std::unordered_map<point3D_t, size_t> point3D_num_observations_;
+  FlatHashMap<point3D_t, size_t> point3D_num_observations_;
 };
 
 class PosePriorBundleAdjuster : public CeresBundleAdjuster {
@@ -928,6 +962,8 @@ class PosePriorBundleAdjuster : public CeresBundleAdjuster {
         prior_options_(prior_options),
         pose_priors_(std::move(pose_priors)),
         reconstruction_(reconstruction) {
+    VLOG(2) << "Creating Ceres pose prior bundle adjuster";
+
     THROW_CHECK(prior_options_.Check());
 
     // Filter irrelevant pose priors.
@@ -942,16 +978,17 @@ class PosePriorBundleAdjuster : public CeresBundleAdjuster {
                        }),
         pose_priors_.end());
 
-    const bool use_prior_position = AlignReconstruction();
+    const bool use_prior_position =
+        pose_priors_.size() >= 3 && AlignReconstruction();
 
-    // Fix 7-DOFs of BA problem if not enough valid pose priors.
+    // Fix 7-DOFs of the BA problem if the pose priors cannot constrain them.
     if (use_prior_position) {
       // Normalize the reconstruction to avoid any numerical instability but
       // do not transform priors as they will be transformed when added to
       // ceres::Problem.
       normalized_from_metric_ = reconstruction_.Normalize(/*fixed_scale=*/true);
     } else {
-      config_.FixGauge(BundleAdjustmentGauge::THREE_POINTS);
+      config_.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
     }
 
     // WARNING: Do not move this above the reconstruction normalization.
@@ -1007,7 +1044,7 @@ class PosePriorBundleAdjuster : public CeresBundleAdjuster {
     Image& image = reconstruction.Image(image_id);
 
     const bool constant_sensor_from_rig =
-        !options_.refine_sensor_from_rig ||
+        image.IsRefInFrame() || !options_.refine_sensor_from_rig ||
         config_.HasConstantSensorFromRigPose(image.CameraPtr()->SensorId());
     const bool constant_rig_from_world =
         !options_.refine_rig_from_world ||
@@ -1052,41 +1089,25 @@ class PosePriorBundleAdjuster : public CeresBundleAdjuster {
           prior_loss_function_.get(),
           cam_from_rig.params.data(),
           rig_from_world.params.data());
+      // Reprojection residuals may omit constant poses, so the prior can add
+      // their parameter blocks after the default parameterization pass.
+      if (constant_sensor_from_rig) {
+        problem.SetParameterBlockConstant(cam_from_rig.params.data());
+      }
+    }
+    if (constant_rig_from_world) {
+      problem.SetParameterBlockConstant(rig_from_world.params.data());
     }
   }
 
   bool AlignReconstruction() {
-    RANSACOptions ransac_options = prior_options_.alignment_ransac_options;
-    if (ransac_options.max_error <= 0) {
-      std::vector<double> rms_vars;
-      rms_vars.reserve(pose_priors_.size());
-      for (const auto& pose_prior : pose_priors_) {
-        const double trace = pose_prior.position_covariance.trace();
-        if (trace <= 0.0) {
-          continue;
-        }
-        rms_vars.push_back(trace / 3.0);
-      }
-
-      if (rms_vars.empty()) {
-        LOG(WARNING) << "No pose priors with valid covariance found.";
-        rms_vars.push_back(prior_options_.prior_position_fallback_stddev *
-                           prior_options_.prior_position_fallback_stddev);
-      }
-
-      // Set max error using the median RMS variance of valid pose priors.
-      // Scaled by sqrt(chi-square 95% quantile, 3 DOF) to approximate a 95%
-      // confidence radius.
-      ransac_options.max_error =
-          std::sqrt(kChiSquare95ThreeDof * Median(rms_vars));
-    }
-
-    VLOG(2) << "Robustly aligning reconstruction with max_error="
-            << ransac_options.max_error;
-
     Sim3d metric_from_orig;
     if (!AlignReconstructionToPosePriors(
-            reconstruction_, pose_priors_, ransac_options, &metric_from_orig)) {
+            reconstruction_,
+            pose_priors_,
+            prior_options_.alignment_ransac_options,
+            prior_options_.prior_position_fallback_stddev,
+            &metric_from_orig)) {
       LOG(WARNING) << "Alignment w.r.t. prior positions failed";
       return false;
     }

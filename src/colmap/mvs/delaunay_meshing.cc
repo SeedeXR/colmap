@@ -34,12 +34,12 @@
 #include "colmap/math/random.h"
 #include "colmap/mvs/fusion.h"
 #include "colmap/scene/reconstruction.h"
-#include "colmap/util/endian.h"
 #include "colmap/util/file.h"
+#include "colmap/util/hash_containers.h"
 #include "colmap/util/logging.h"
 
+#include <cmath>
 #include <fstream>
-#include <unordered_map>
 #include <vector>
 
 #include <omp.h>
@@ -49,6 +49,7 @@
 #include <CGAL/Exact_predicates_inexact_constructions_kernel.h>
 #endif  // COLMAP_CGAL_ENABLED
 #include "colmap/util/ply.h"
+#include "colmap/util/string.h"
 #include "colmap/util/threading.h"
 #include "colmap/util/timer.h"
 
@@ -133,7 +134,7 @@ class DelaunayMeshingInput {
     uint32_t num_visible_images = 0;
   };
 
-  std::unordered_map<camera_t, Camera> cameras;
+  NodeHashMap<camera_t, Camera> cameras;
   std::vector<Image> images;
   std::vector<Point> points;
 
@@ -149,7 +150,7 @@ class DelaunayMeshingInput {
 
     cameras = reconstruction.Cameras();
 
-    std::unordered_map<point3D_t, size_t> point_id_to_idx;
+    FlatHashMap<point3D_t, size_t> point_id_to_idx;
     point_id_to_idx.reserve(reconstruction.NumPoints3D());
     for (const auto& point3D : reconstruction.Points3D()) {
       point_id_to_idx.emplace(point3D.first, points.size());
@@ -403,9 +404,11 @@ struct DelaunayTriangulationRayCaster {
     FindHullFacets();
   }
 
-  void CastRaySegment(const K::Segment_3& ray_segment,
-                      std::vector<Intersection>* intersections) const {
+  bool CastRaySegment(const K::Segment_3& ray_segment,
+                      std::vector<Intersection>* intersections,
+                      FlatHashSet<Delaunay::Cell_handle>* visited_cells) const {
     intersections->clear();
+    visited_cells->clear();
 
     Delaunay::Cell_handle next_cell =
         triangulation_.locate(ray_segment.start());
@@ -413,6 +416,17 @@ struct DelaunayTriangulationRayCaster {
     bool next_cell_found = true;
     while (next_cell_found) {
       next_cell_found = false;
+
+      // A straight segment enters each convex cell at most once. Revisiting a
+      // cell therefore means that numerical degeneracy has made the walk stop
+      // progressing. Detect the cycle immediately instead of allowing the
+      // intersections to grow up to the size of the entire triangulation.
+      if (!visited_cells->emplace(next_cell).second) {
+        LOG_FIRST_N(WARNING, 1)
+            << "Ray casting revisited a cell; ignoring the observation.";
+        intersections->clear();
+        return false;
+      }
 
       if (triangulation_.is_infinite(next_cell)) {
         // Linearly check all hull facets for intersection.
@@ -493,6 +507,8 @@ struct DelaunayTriangulationRayCaster {
         }
       }
     }
+
+    return true;
   }
 
  private:
@@ -547,6 +563,7 @@ void WriteDelaunayTriangulationPly(const std::filesystem::path& path,
                                    const Delaunay& triangulation) {
   std::fstream file(path, std::ios::out);
   THROW_CHECK_FILE_OPEN(file, path);
+  SetFullPrecTextStream(file);
 
   file << "ply\n";
   file << "format ascii 1.0\n";
@@ -561,7 +578,7 @@ void WriteDelaunayTriangulationPly(const std::filesystem::path& path,
   file << "property list uchar int vertex_index\n";
   file << "end_header\n";
 
-  std::unordered_map<const Delaunay::Vertex_handle, size_t> vertex_indices;
+  NodeHashMap<const Delaunay::Vertex_handle, size_t> vertex_indices;
   vertex_indices.reserve(triangulation.number_of_vertices());
   for (auto it = triangulation.finite_vertices_begin();
        it != triangulation.finite_vertices_end();
@@ -629,7 +646,7 @@ PlyMesh DelaunayMeshing(const DelaunayMeshingOptions& options,
   LOG(INFO) << "Initializing graph optimization...";
 
   using CellGraphData =
-      std::unordered_map<const Delaunay::Cell_handle, DelaunayCellData>;
+      NodeHashMap<const Delaunay::Cell_handle, DelaunayCellData>;
 
   CellGraphData cell_graph_data;
   cell_graph_data.reserve(triangulation.number_of_cells());
@@ -655,6 +672,7 @@ PlyMesh DelaunayMeshing(const DelaunayMeshingOptions& options,
 
     // Intersections between viewing rays and Delaunay triangulation.
     std::vector<DelaunayTriangulationRayCaster::Intersection> intersections;
+    FlatHashSet<Delaunay::Cell_handle> visited_cells;
 
     // Iterate through all image observations and integrate them into the graph.
     for (const auto& point_idx : image.point_idxs) {
@@ -665,19 +683,37 @@ PlyMesh DelaunayMeshing(const DelaunayMeshingOptions& options,
           point.num_visible_images * point.num_visible_images);
 
       const K::Point_3 point_position = EigenToCGAL(point.position);
-      const K::Ray_3 viewing_ray = K::Ray_3(image_position, point_position);
       const K::Vector_3 viewing_direction = point_position - image_position;
+      const double viewing_direction_squared_length =
+          viewing_direction.squared_length();
+      // Skip observations without a usable viewing direction. A point at (or
+      // closer than epsilon to) the camera center has no viewing direction:
+      // normalizing it would produce NaN coordinates, and the progress test
+      // in CastRaySegment never rejects a candidate whose distance is NaN, so
+      // the ray walk would not terminate. Below the epsilon length, the ray
+      // segment would additionally point backwards, away from the point.
+      const double viewing_direction_epsilon_length =
+          0.001 * edge_weight_computer.DistanceSigma();
+      if (!std::isfinite(viewing_direction_squared_length) ||
+          viewing_direction_squared_length <=
+              viewing_direction_epsilon_length *
+                  viewing_direction_epsilon_length) {
+        continue;
+      }
+      const K::Ray_3 viewing_ray = K::Ray_3(image_position, point_position);
       const K::Vector_3 viewing_direction_normalized =
-          viewing_direction / std::sqrt(viewing_direction.squared_length());
+          viewing_direction / std::sqrt(viewing_direction_squared_length);
       const K::Vector_3 viewing_direction_epsilon =
-          0.001 * edge_weight_computer.DistanceSigma() *
-          viewing_direction_normalized;
+          viewing_direction_epsilon_length * viewing_direction_normalized;
 
       // Find intersected facets between image and point.
-      ray_caster.CastRaySegment(
-          K::Segment_3(image_position,
-                       point_position - viewing_direction_epsilon),
-          &intersections);
+      if (!ray_caster.CastRaySegment(
+              K::Segment_3(image_position,
+                           point_position - viewing_direction_epsilon),
+              &intersections,
+              &visited_cells)) {
+        continue;
+      }
 
       // Accumulate source weights for cell containing image.
       if (!intersections.empty()) {
@@ -836,7 +872,7 @@ PlyMesh DelaunayMeshing(const DelaunayMeshingOptions& options,
 
   LOG(INFO) << "Extracting surface as min-cut...";
 
-  std::unordered_set<Delaunay::Vertex_handle> surface_vertices;
+  FlatHashSet<Delaunay::Vertex_handle> surface_vertices;
   std::vector<Delaunay::Facet> surface_facets;
   std::vector<float> surface_facet_side_lengths;
 
@@ -885,8 +921,7 @@ PlyMesh DelaunayMeshing(const DelaunayMeshingOptions& options,
 
   PlyMesh mesh;
 
-  std::unordered_map<const Delaunay::Vertex_handle, size_t>
-      surface_vertex_indices;
+  NodeHashMap<const Delaunay::Vertex_handle, size_t> surface_vertex_indices;
   surface_vertex_indices.reserve(surface_vertices.size());
   mesh.vertices.reserve(surface_vertices.size());
   for (const auto& vertex : surface_vertices) {

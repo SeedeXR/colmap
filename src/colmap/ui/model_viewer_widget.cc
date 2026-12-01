@@ -31,6 +31,7 @@
 
 #include "colmap/math/math.h"
 #include "colmap/ui/render_options.h"
+#include "colmap/util/hash_containers.h"
 
 using RGBAColor = Eigen::Matrix<uint8_t, 4, 1>;
 
@@ -560,6 +561,7 @@ void ModelViewerWidget::ClearReconstruction() {
   surface_texture_height = 0;
   selected_image_id_ = kInvalidImageId;
   selected_point3D_id_ = kInvalidPoint3DId;
+  statusbar_status_label->setText("0 Frames - 0 Images - 0 Points");
   Upload();
 }
 
@@ -1350,7 +1352,7 @@ void ModelViewerWidget::UploadImageConnectionData() {
             .cast<float>();
 
     // Collect all connected images
-    std::unordered_set<image_t> conn_image_ids;
+    FlatHashSet<image_t> conn_image_ids;
 
     for (const Point2D& point2D : image.Points2D()) {
       if (point2D.HasPoint3D()) {

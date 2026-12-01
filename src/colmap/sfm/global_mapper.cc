@@ -1,10 +1,12 @@
 #include "colmap/sfm/global_mapper.h"
 
+#include "colmap/estimators/bundle_adjustment_caspar.h"
 #include "colmap/estimators/rotation_averaging.h"
 #include "colmap/math/union_find.h"
 #include "colmap/scene/projection.h"
 #include "colmap/sfm/incremental_mapper.h"
 #include "colmap/sfm/observation_manager.h"
+#include "colmap/util/hash_containers.h"
 #include "colmap/util/logging.h"
 #include "colmap/util/misc.h"
 #include "colmap/util/timer.h"
@@ -38,6 +40,28 @@ bool RunBundleAdjustment(const BundleAdjustmentOptions& options,
   return ba->Solve()->IsSolutionUsable();
 }
 
+BundleAdjustmentOptions RefinementBundleAdjustmentOptions(
+    const BundleAdjustmentOptions& ba_options) {
+  BundleAdjustmentOptions custom_ba_options = ba_options;
+  custom_ba_options.refine_focal_length = false;
+  custom_ba_options.refine_principal_point = false;
+  custom_ba_options.refine_extra_params = false;
+  custom_ba_options.refine_sensor_from_rig = false;
+  custom_ba_options.refine_rig_from_world = false;
+  custom_ba_options.print_summary = false;
+  custom_ba_options.min_track_length = 0;
+  if (custom_ba_options.ceres) {
+    custom_ba_options.ceres->loss_function_type =
+        CeresBundleAdjustmentOptions::LossFunctionType::TRIVIAL;
+    custom_ba_options.ceres->solver_options.function_tolerance = 0.0;
+    custom_ba_options.ceres->solver_options.gradient_tolerance = 1.0;
+    custom_ba_options.ceres->solver_options.parameter_tolerance = 0.0;
+    custom_ba_options.ceres->solver_options.max_num_iterations = 50;
+    custom_ba_options.ceres->solver_options.max_linear_solver_iterations = 100;
+  }
+  return custom_ba_options;
+}
+
 }  // namespace
 
 RotationEstimatorOptions GlobalMapperOptions::RotationAveraging() const {
@@ -65,6 +89,10 @@ BundleAdjustmentOptions GlobalMapperOptions::BundleAdjustment() const {
   opts.refine_sensor_from_rig = refine_sensor_from_rig;
   if (opts.ceres) {
     opts.ceres->solver_options.num_threads = num_threads;
+    opts.ceres->gpu_index = ba_gpu_index;
+  }
+  if (opts.caspar) {
+    opts.caspar->gpu_index = ba_gpu_index;
   }
   return opts;
 }
@@ -135,8 +163,7 @@ void GlobalMapper::EstablishTracks(const GlobalMapperOptions& options) {
   THROW_CHECK_EQ(reconstruction_->NumPoints3D(), 0);
 
   // Build keypoints map from registered images.
-  std::unordered_map<image_t, std::vector<Eigen::Vector2d>>
-      image_id_to_keypoints;
+  NodeHashMap<image_t, std::vector<Eigen::Vector2d>> image_id_to_keypoints;
   for (const auto image_id : reconstruction_->RegImageIds()) {
     const auto& image = reconstruction_->Image(image_id);
     std::vector<Eigen::Vector2d> points;
@@ -150,7 +177,7 @@ void GlobalMapper::EstablishTracks(const GlobalMapperOptions& options) {
   auto corr_graph = database_cache_->CorrespondenceGraph();
 
   // Union all matching observations.
-  UnionFind<Observation> uf;
+  UnionFind<Observation, PairHash> uf;
   FeatureMatches matches;
   for (const auto& [pair_id, edge] : pose_graph_->ValidEdges()) {
     const auto [image_id1, image_id2] = PairIdToImagePair(pair_id);
@@ -172,7 +199,7 @@ void GlobalMapper::EstablishTracks(const GlobalMapperOptions& options) {
 
   // Group observations by their root.
   uf.Compress();
-  std::unordered_map<Observation, std::vector<Observation>> track_map;
+  NodeHashMap<Observation, std::vector<Observation>, PairHash> track_map;
   for (const auto& [obs, root] : uf.Parents()) {
     track_map[root].push_back(obs);
   }
@@ -180,13 +207,13 @@ void GlobalMapper::EstablishTracks(const GlobalMapperOptions& options) {
             << uf.Parents().size() << " observations";
 
   // Validate tracks, check consistency, and collect valid ones with lengths.
-  std::unordered_map<point3D_t, Point3D> candidate_points3D;
+  NodeHashMap<point3D_t, Point3D> candidate_points3D;
   std::vector<std::pair<size_t, point3D_t>> track_lengths;
   size_t discarded_counter = 0;
   point3D_t next_point3D_id = 0;
 
   for (const auto& [track_id, observations] : track_map) {
-    std::unordered_map<image_t, std::vector<Eigen::Vector2d>> image_id_set;
+    NodeHashMap<image_t, std::vector<Eigen::Vector2d>> image_id_set;
     Point3D point3D;
     bool is_consistent = true;
 
@@ -219,8 +246,12 @@ void GlobalMapper::EstablishTracks(const GlobalMapperOptions& options) {
     if (!is_consistent) continue;
 
     const size_t num_images = image_id_set.size();
-    if (num_images < static_cast<size_t>(options.track_min_num_views_per_track))
+    if (num_images <
+            static_cast<size_t>(options.track_min_num_views_per_track) ||
+        num_images >
+            static_cast<size_t>(options.track_max_num_views_per_track)) {
       continue;
+    }
 
     const point3D_t point3D_id = next_point3D_id++;
     track_lengths.emplace_back(point3D.track.Length(), point3D_id);
@@ -233,7 +264,7 @@ void GlobalMapper::EstablishTracks(const GlobalMapperOptions& options) {
   // Sort tracks by length (descending) and select for problem.
   std::sort(track_lengths.begin(), track_lengths.end(), std::greater<>());
 
-  std::unordered_map<image_t, size_t> tracks_per_image;
+  NodeHashMap<image_t, size_t> tracks_per_image;
   size_t images_left = image_id_to_keypoints.size();
   const size_t max_num_tracks =
       static_cast<size_t>(options.keep_max_num_tracks);
@@ -340,12 +371,20 @@ bool GlobalMapper::IterativeBundleAdjustment(
     double min_tri_angle_deg,
     int num_iterations,
     bool skip_fixed_rotation_stage,
-    bool skip_joint_optimization_stage) {
+    bool skip_joint_optimization_stage,
+    const std::function<bool()>& on_progress) {
   for (int ite = 0; ite < num_iterations; ite++) {
     // Optional fixed-rotation stage: optimize positions only
     if (!skip_fixed_rotation_stage) {
       BundleAdjustmentOptions opts_position_only = options;
       opts_position_only.constant_rig_from_world_rotation = true;
+      // Caspar's pose node is a single retracted Pose3 (rotation+
+      // translation together) with no mechanism to hold rotation
+      // constant while translation is free -- constant_rig_from_world_
+      // rotation is silently ignored when backend == CASPAR.
+      if (opts_position_only.backend == BundleAdjustmentBackend::CASPAR) {
+        opts_position_only.backend = BundleAdjustmentBackend::CERES;
+      }
       if (!RunBundleAdjustment(opts_position_only, *reconstruction_)) {
         return false;
       }
@@ -366,6 +405,17 @@ bool GlobalMapper::IterativeBundleAdjustment(
     // TODO: Skip normalization when position priors are used (similar to
     // incremental mapper's !use_prior_position condition).
     reconstruction_->Normalize();
+
+    // Report progress for this refinement iteration and stop early if
+    // requested. The filter passes above leave point3D.error in normalized
+    // units, so recompute it in pixels first to keep intermediate
+    // visualizations consistent with the final reconstruction.
+    if (on_progress) {
+      reconstruction_->UpdatePoint3DErrors();
+      if (on_progress()) {
+        break;
+      }
+    }
 
     // Filter tracks based on the estimation
     // For the filtering, in each round, the criteria for outlier is
@@ -427,30 +477,30 @@ bool GlobalMapper::IterativeRetriangulateAndRefine(
     mapper.TriangulateImage(options, image_id);
   }
 
-  // Set up bundle adjustment options for colmap's incremental mapper.
-  BundleAdjustmentOptions custom_ba_options = ba_options;
-  custom_ba_options.print_summary = false;
-  if (custom_ba_options.ceres && ba_options.ceres) {
-    custom_ba_options.ceres->solver_options.num_threads =
-        ba_options.ceres->solver_options.num_threads;
-    custom_ba_options.ceres->solver_options.max_num_iterations = 50;
-    custom_ba_options.ceres->solver_options.max_linear_solver_iterations = 100;
-  }
-
   // Iterative global refinement.
   IncrementalMapper::Options mapper_options;
   mapper_options.random_seed = options.random_seed;
-  mapper.IterativeGlobalRefinement(/*max_num_refinements=*/5,
-                                   /*max_refinement_change=*/0.0005,
-                                   mapper_options,
-                                   custom_ba_options,
-                                   options,
-                                   /*normalize_reconstruction=*/true);
+  mapper.IterativeGlobalRefinement(
+      /*max_num_refinements=*/5,
+      /*max_refinement_change=*/0.0005,
+      mapper_options,
+      RefinementBundleAdjustmentOptions(ba_options),
+      options,
+      /*normalize_reconstruction=*/false);
 
   mapper.EndReconstruction(/*discard=*/false);
 
   // Final filtering and bundle adjustment.
   ObservationManager obs_manager(*reconstruction_);
+  obs_manager.FilterPoints3DWithLargeReprojectionError(
+      max_normalized_reproj_error,
+      reconstruction_->Point3DIds(),
+      ReprojectionErrorType::NORMALIZED);
+
+  if (!RunBundleAdjustment(ba_options, *reconstruction_)) {
+    return false;
+  }
+
   obs_manager.FilterPoints3DWithLargeReprojectionError(
       max_normalized_reproj_error,
       reconstruction_->Point3DIds(),
@@ -475,7 +525,8 @@ bool GlobalMapper::IterativeRetriangulateAndRefine(
   return true;
 }
 
-bool GlobalMapper::Solve(const GlobalMapperOptions& options) {
+bool GlobalMapper::Solve(const GlobalMapperOptions& options,
+                         const std::function<bool()>& on_progress) {
   THROW_CHECK_NOTNULL(reconstruction_);
   THROW_CHECK_NOTNULL(pose_graph_);
 
@@ -483,6 +534,19 @@ bool GlobalMapper::Solve(const GlobalMapperOptions& options) {
     LOG(ERROR) << "Cannot continue with empty pose graph";
     return false;
   }
+
+  // Reports the current reconstruction and returns whether a stop was
+  // requested. Point errors are recomputed in pixels before reporting because
+  // the preceding filter passes leave point3D.error in normalized units, which
+  // would otherwise make intermediate visualizations inconsistent with the
+  // final reconstruction.
+  const auto report_and_check_stop = [&]() {
+    if (!on_progress) {
+      return false;
+    }
+    reconstruction_->UpdatePoint3DErrors();
+    return on_progress();
+  };
 
   // Run rotation averaging
   if (!options.skip_rotation_averaging) {
@@ -519,6 +583,12 @@ bool GlobalMapper::Solve(const GlobalMapperOptions& options) {
     }
     LOG(INFO) << "Global positioning done in " << run_timer.ElapsedSeconds()
               << " seconds";
+
+    // Report the first 3D view after global positioning and stop early if
+    // requested.
+    if (report_and_check_stop()) {
+      return true;
+    }
   }
 
   // Bundle adjustment
@@ -531,7 +601,8 @@ bool GlobalMapper::Solve(const GlobalMapperOptions& options) {
                                    options.min_tri_angle_deg,
                                    options.ba_num_iterations,
                                    options.ba_skip_fixed_rotation_stage,
-                                   options.ba_skip_joint_optimization_stage)) {
+                                   options.ba_skip_joint_optimization_stage,
+                                   on_progress)) {
       return false;
     }
     LOG(INFO) << "Iterative bundle adjustment done in "
@@ -551,6 +622,11 @@ bool GlobalMapper::Solve(const GlobalMapperOptions& options) {
     }
     LOG(INFO) << "Iterative retriangulation and refinement done in "
               << run_timer.ElapsedSeconds() << " seconds";
+
+    // Report the result after retriangulation and stop early if requested.
+    if (report_and_check_stop()) {
+      return true;
+    }
   }
 
   // Filter passes here use NORMALIZED/ANGULAR error, so point3D.error is

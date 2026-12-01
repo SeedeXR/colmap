@@ -27,23 +27,19 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-#pragma once
+#include "colmap/util/cancellation.h"
 
-#include <QtWidgets>
+#include <memory>
 
-namespace colmap {
+#include <pybind11/pybind11.h>
 
-class LicenseWidget : public QTextEdit {
- public:
-  explicit LicenseWidget(QWidget* parent);
+namespace py = pybind11;
+using namespace colmap;
 
- private:
-  QString GetCOLMAPLicense() const;
-  QString GetLSDLicense() const;
-  QString GetPoissonReconLicense() const;
-  QString GetSiftGPULicense() const;
-  QString GetSQLiteLicense() const;
-  QString GetVLFeatLicense() const;
-};
-
-}  // namespace colmap
+void BindCancellation(py::module& m) {
+  py::class_<CancellationToken, std::shared_ptr<CancellationToken>>(
+      m, "CancellationToken")
+      .def(py::init<>())
+      .def("cancel", &CancellationToken::Cancel)
+      .def_property_readonly("is_cancelled", &CancellationToken::IsCancelled);
+}
