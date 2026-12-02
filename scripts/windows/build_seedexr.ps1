@@ -89,5 +89,35 @@ Copy-Item "$build\src\colmap\exe\colmap.exe" $package
 Copy-Item "$build\vcpkg_installed\x64-windows-release\bin\*.dll" $package
 Copy-Item "$ort\lib\onnxruntime.dll", "$ort\lib\onnxruntime_providers_shared.dll" $package
 Copy-Item "$Cuda\bin\cudart64_12.dll" $package
+# The Visual C++ runtime, app-local (Microsoft's redistributable files), so the
+# folder starts on a PC that never installed vc_redist. Exactly the six DLLs the
+# exe and the vcpkg DLLs import (PR7-PLAN B2).
+$redist = Join-Path $env:VCToolsRedistDir "x64"
+foreach ($d in "msvcp140", "msvcp140_1", "msvcp140_2", "vcruntime140", "vcruntime140_1") {
+    Copy-Item "$redist\Microsoft.VC143.CRT\$d.dll" $package
+}
+Copy-Item "$redist\Microsoft.VC143.OpenMP\vcomp140.dll" $package
+# Licence texts of everything in the folder or compiled into colmap.exe:
+# COLMAP, SiftGPU (non-commercial terms), every vcpkg port, ONNX Runtime and
+# the CUDA EULA that allows redistributing cudart.
+$lic = Join-Path $package "licenses"
+New-Item -ItemType Directory -Force $lic | Out-Null
+Copy-Item "$src\COPYING.txt" "$lic\COLMAP.txt"
+Copy-Item "$src\src\thirdparty\SiftGPU\LICENSE" "$lic\SiftGPU.txt"
+Get-ChildItem "$build\vcpkg_installed\x64-windows-release\share" -Directory | ForEach-Object {
+    $c = Join-Path $_.FullName "copyright"
+    if (Test-Path $c) { Copy-Item $c "$lic\$($_.Name).txt" }
+}
+tar -xf "$Root\downloads\microsoft.ml.onnxruntime.$ortVersion.nupkg" -C $lic LICENSE ThirdPartyNotices.txt
+if ($LASTEXITCODE) { throw "could not unpack the ONNX Runtime licence" }
+Move-Item -Force "$lic\LICENSE" "$lic\onnxruntime.txt"
+Move-Item -Force "$lic\ThirdPartyNotices.txt" "$lic\onnxruntime-ThirdPartyNotices.txt"
+Copy-Item "$Cuda\LICENSE" "$lic\CUDA.txt"
+Set-Content -Encoding ascii "$lic\Microsoft-VC-runtime.txt" @(
+    "msvcp140.dll, msvcp140_1.dll, msvcp140_2.dll, vcruntime140.dll, vcruntime140_1.dll and vcomp140.dll",
+    "are Microsoft Visual C++ redistributable files from Visual Studio 2022 ($(Split-Path -Leaf $env:VCToolsRedistDir)),",
+    "shipped under the Distributable Code terms of the Visual Studio licence:",
+    "https://visualstudio.microsoft.com/license-terms/ and",
+    "https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files")
 $size = (Get-ChildItem $package -Recurse | Measure-Object Length -Sum).Sum / 1MB
 Step ("done: {0} files, {1:N0} MB in {2}" -f (Get-ChildItem $package).Count, $size, $package)
