@@ -212,9 +212,9 @@ class ImageResizerThread : public Thread {
  private:
   void Run() override {
     while (true) {
-      if (IsStopped()) {
-        break;
-      }
+      // Queue-driven worker: exit only when the owner stops input_queue_.
+      // No IsStopped() poll here: it is true on SIGINT/SIGTERM (threading.cc)
+      // and a worker quitting alone deadlocks its producer/consumer.
 
       auto input_job = input_queue_->Pop();
       if (input_job.IsValid()) {
@@ -271,9 +271,9 @@ class FeatureExtractorThread : public Thread {
     SignalValidSetup();
 
     while (true) {
-      if (IsStopped()) {
-        break;
-      }
+      // Queue-driven worker: exit only when the owner stops input_queue_.
+      // No IsStopped() poll here: it is true on SIGINT/SIGTERM (threading.cc)
+      // and a worker quitting alone deadlocks its producer/consumer.
 
       auto input_job = input_queue_->Pop();
       if (input_job.IsValid()) {
@@ -358,9 +358,9 @@ class FeatureWriterThread : public Thread {
   void Run() override {
     size_t image_index = 0;
     while (true) {
-      if (IsStopped()) {
-        break;
-      }
+      // Queue-driven worker: exit only when the owner stops input_queue_.
+      // No IsStopped() poll here: it is true on SIGINT/SIGTERM (threading.cc)
+      // and a worker quitting alone deadlocks its producer/consumer.
 
       auto input_job = input_queue_->Pop();
       if (input_job.IsValid()) {

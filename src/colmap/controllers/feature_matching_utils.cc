@@ -106,9 +106,9 @@ void FeatureMatcherWorker::Run() {
   SignalValidSetup();
 
   while (true) {
-    if (IsStopped()) {
-      break;
-    }
+    // Queue-driven worker: exit only when the owner stops input_queue_.
+    // No IsStopped() poll here: it is true on SIGINT/SIGTERM (threading.cc)
+    // and a worker quitting alone deadlocks its producer/consumer.
 
     auto input_job = input_queue_->Pop();
     if (input_job.IsValid()) {
@@ -163,6 +163,8 @@ void FeatureMatcherWorker::Run() {
       }
 
       THROW_CHECK(output_queue_->Push(std::move(data)));
+    } else {
+      break;
     }
   }
 }
@@ -190,9 +192,9 @@ class VerifierWorker : public Thread {
  protected:
   void Run() override {
     while (true) {
-      if (IsStopped()) {
-        break;
-      }
+      // Queue-driven worker: exit only when the owner stops input_queue_.
+      // No IsStopped() poll here: it is true on SIGINT/SIGTERM (threading.cc)
+      // and a worker quitting alone deadlocks its producer/consumer.
 
       auto input_job = input_queue_->Pop();
       if (input_job.IsValid()) {
@@ -232,6 +234,8 @@ class VerifierWorker : public Thread {
         }
 
         THROW_CHECK(output_queue_->Push(std::move(data)));
+      } else {
+        break;
       }
     }
   }
