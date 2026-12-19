@@ -37,10 +37,11 @@
 #include <mutex>
 #include <cstdlib>
 #include <sstream>
+
 #ifdef _WIN32
 #include <Windows.h>
 #endif
-#if defined(__APPLE__)
+#ifdef COLMAP_COREML_ENABLED
 #include <coreml_provider_factory.h>
 #endif
 
@@ -49,6 +50,8 @@ namespace colmap {
 #ifdef COLMAP_ONNX_ENABLED
 
 namespace {
+constexpr char kDisableCpuEpFallback[] = "session.disable_cpu_ep_fallback";
+
 [[noreturn]] void RethrowONNXException() {
   try {
     std::rethrow_exception(std::current_exception());
@@ -67,6 +70,19 @@ namespace {
   }
 }
 }  // namespace
+
+ONNXExecutionProvider SelectONNXExecutionProvider(bool use_gpu) {
+  if (!use_gpu) {
+    return ONNXExecutionProvider::CPU;
+  }
+#ifdef COLMAP_CUDA_ENABLED
+  return ONNXExecutionProvider::CUDA;
+#elif defined(COLMAP_COREML_ENABLED)
+  return ONNXExecutionProvider::COREML;
+#else
+  return ONNXExecutionProvider::CPU;
+#endif
+}
 
 std::string FormatONNXTensorShape(const std::vector<int64_t>& shape) {
   std::ostringstream oss;
@@ -103,7 +119,8 @@ void ThrowCheckONNXNode(const std::string_view name,
 ONNXModel::ONNXModel(std::string model_path,
                      int num_threads,
                      bool use_gpu,
-                     const std::string& gpu_index) {
+                     const std::string& gpu_index,
+                     bool is_capability_probe) {
   {
     static std::mutex download_mutex;
     const std::lock_guard<std::mutex> lock(download_mutex);
@@ -113,16 +130,21 @@ ONNXModel::ONNXModel(std::string model_path,
   const int num_eff_threads = GetEffectiveNumThreads(num_threads);
 
   try {
-    InitializeSession(model_path, num_eff_threads, use_gpu, gpu_index);
+    InitializeSession(
+        model_path, num_eff_threads, use_gpu, gpu_index, is_capability_probe);
   } catch (...) {
+    if (is_capability_probe) {
+      throw;
+    }
     RethrowONNXException();
   }
 }
 
-void ONNXModel::InitializeSession(const std::string& model_path,
-                                  int num_threads,
-                                  bool use_gpu,
-                                  const std::string& gpu_index) {
+void ONNXModel::ConfigureSessionOptions(int num_threads) {
+  // Reset any previously appended execution providers (e.g. when rebuilding for
+  // a CPU-only fallback after an accelerator fails to initialize).
+  session_options_ = Ort::SessionOptions();
+
   // Use sequential execution mode with a single inter-op thread, since our
   // models (ALIKED, LightGlue) are sequential CNNs/Transformers without
   // independent graph branches. Inter-op parallelism would only cause thread
@@ -134,9 +156,24 @@ void ONNXModel::InitializeSession(const std::string& model_path,
   session_options_.SetGraphOptimizationLevel(
       GraphOptimizationLevel::ORT_ENABLE_ALL);
   session_options_.SetLogSeverityLevel(ORT_LOGGING_LEVEL_FATAL);
+}
+
+void ONNXModel::InitializeSession(const std::string& model_path,
+                                  int num_threads,
+                                  bool use_gpu,
+                                  const std::string& gpu_index,
+                                  bool is_capability_probe) {
+  ConfigureSessionOptions(num_threads);
+  execution_provider_ = SelectONNXExecutionProvider(use_gpu);
+
+  if (is_capability_probe &&
+      execution_provider_ != ONNXExecutionProvider::CPU) {
+    // Fail if any node would fall back to CPU.
+    session_options_.AddConfigEntry(kDisableCpuEpFallback, "1");
+  }
 
 #ifdef COLMAP_CUDA_ENABLED
-  if (use_gpu) {
+  if (execution_provider_ == ONNXExecutionProvider::CUDA) {
     const std::vector<int> gpu_indices = CSVToVector<int>(gpu_index);
     THROW_CHECK_EQ(gpu_indices.size(), 1)
         << "ONNX model can only run on one GPU";
@@ -148,31 +185,30 @@ void ONNXModel::InitializeSession(const std::string& model_path,
   }
 #endif
 
-#if defined(__APPLE__)
-  // CoreML execution provider (Apple Neural Engine / GPU). EXPERIMENTAL and
-  // OFF by default: it is gated behind COLMAP_ENABLE_COREML=1 rather than the
-  // generic use_gpu flag because, on this codebase's ONNX models, it is
-  // currently a large performance REGRESSION -- measured 2026-06-12 on Apple
-  // M4, ALIKED-N16ROT @ 3072x2304 ran ~70 s/image under CoreML vs ~1.4 s/image
-  // on the CPU EP (identical keypoints), evidently due to heavy CPU<->ANE
-  // op-partitioning. The EP is correct (validated by identical output) and the
-  // plumbing is kept for future work (ML Program format, ANE-friendly op
-  // coverage, model caching), but enabling it by default would be a footgun.
-  // ORT 1.25 exposes CoreML only via the C factory, not the string
-  // AppendExecutionProvider API.
-  const char* enable_coreml = std::getenv("COLMAP_ENABLE_COREML");
-  if (enable_coreml != nullptr && enable_coreml[0] == '1') {
-    LOG(WARNING) << "COLMAP_ENABLE_COREML is set: using the experimental CoreML "
-                    "execution provider, which is currently much slower than "
-                    "the CPU EP for these models.";
-    OrtStatus* status = OrtSessionOptionsAppendExecutionProvider_CoreML(
-        session_options_, /*coreml_flags=*/0);
-    if (status != nullptr) {
-      LOG(WARNING) << "CoreML execution provider unavailable ("
-                   << Ort::GetApi().GetErrorMessage(status)
-                   << "); falling back to CPU.";
-      Ort::GetApi().ReleaseStatus(status);
+  // On Apple platforms there is no CUDA, so map use_gpu onto CoreML, which
+  // offloads supported subgraphs to the GPU/Apple Neural Engine (unsupported
+  // nodes automatically fall back to the CPU). Selected automatically whenever
+  // GPU use is requested; set use_gpu=false to force pure CPU execution.
+  // SeedeXR: CoreML stays opt-in (COLMAP_ENABLE_COREML=1). Measured
+  // 2026-06-12 on an Apple M4: ALIKED-N16ROT at 3072x2304 ran ~70 s/image
+  // under CoreML vs ~1.4 s/image on the CPU provider (legacy model format;
+  // the ML Program format below has not been re-measured).
+  if (execution_provider_ == ONNXExecutionProvider::COREML) {
+    const char* enable_coreml = std::getenv("COLMAP_ENABLE_COREML");
+    if (enable_coreml == nullptr || enable_coreml[0] != '1') {
+      execution_provider_ = ONNXExecutionProvider::CPU;
     }
+  }
+  const bool use_coreml = execution_provider_ == ONNXExecutionProvider::COREML;
+#ifdef COLMAP_COREML_ENABLED
+  if (use_coreml) {
+    VLOG(2) << "Enabling CoreML execution provider";
+    // COREML_FLAG_CREATE_MLPROGRAM selects the newer ML Program model format,
+    // which supports a wider set of operators and float inputs than the legacy
+    // NeuralNetwork format.
+    Ort::ThrowOnError(OrtSessionOptionsAppendExecutionProvider_CoreML(
+        static_cast<OrtSessionOptions*>(session_options_),
+        COREML_FLAG_CREATE_MLPROGRAM));
   }
 #endif
 
@@ -188,8 +224,22 @@ void ONNXModel::InitializeSession(const std::string& model_path,
 #else
   const char* model_path_cstr = model_path.c_str();
 #endif
-  session_ =
-      std::make_unique<Ort::Session>(env_, model_path_cstr, session_options_);
+  try {
+    session_ =
+        std::make_unique<Ort::Session>(env_, model_path_cstr, session_options_);
+  } catch (const Ort::Exception& e) {
+    if (!use_coreml || is_capability_probe) {
+      throw;
+    }
+    // Some models cannot be compiled by CoreML (e.g. unsupported dynamic
+    // shapes). Rather than failing, fall back to pure CPU execution.
+    LOG(WARNING) << "Failed to initialize ONNX session with CoreML ("
+                 << e.what() << "); falling back to CPU execution provider";
+    ConfigureSessionOptions(num_threads);
+    execution_provider_ = ONNXExecutionProvider::CPU;
+    session_ =
+        std::make_unique<Ort::Session>(env_, model_path_cstr, session_options_);
+  }
 
   VLOG(2) << "Parsing the inputs";
   const int num_inputs = session_->GetInputCount();

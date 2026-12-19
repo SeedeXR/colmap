@@ -30,6 +30,7 @@
 #include "colmap/scene/reconstruction.h"
 
 #include "colmap/geometry/sim3.h"
+#include "colmap/math/random_eigen.h"
 #include "colmap/scene/database_sqlite.h"
 #include "colmap/scene/reconstruction_io_text.h"
 #include "colmap/scene/reconstruction_matchers.h"
@@ -536,7 +537,7 @@ TEST(Reconstruction, RegImageIds) {
 TEST(Reconstruction, AddPoint3D) {
   Reconstruction reconstruction;
   const point3D_t point3D_id =
-      reconstruction.AddPoint3D(Eigen::Vector3d::Random(), Track());
+      reconstruction.AddPoint3D(RandomEigenVectord<3>(), Track());
   EXPECT_TRUE(reconstruction.ExistsPoint3D(point3D_id));
   EXPECT_EQ(reconstruction.Point3D(point3D_id).track.Length(), 0);
   EXPECT_EQ(reconstruction.Points3D().count(point3D_id), 1);
@@ -575,7 +576,7 @@ TEST(Reconstruction, AddObservation) {
   track.AddElement(1, 0);
   track.AddElement(2, 1);
   const point3D_t point3D_id =
-      reconstruction.AddPoint3D(Eigen::Vector3d::Random(), track);
+      reconstruction.AddPoint3D(RandomEigenVectord<3>(), track);
   EXPECT_EQ(reconstruction.Image(1).NumPoints3D(), 1);
   EXPECT_TRUE(reconstruction.Image(1).Point2D(0).HasPoint3D());
   EXPECT_FALSE(reconstruction.Image(1).Point2D(1).HasPoint3D());
@@ -615,15 +616,50 @@ TEST(Reconstruction, MergePoints3D) {
   EXPECT_EQ(reconstruction.Image(2).Point2D(1).point3D_id, merged_point3D_id);
   EXPECT_TRUE(reconstruction.Point3D(merged_point3D_id)
                   .xyz.isApprox(Eigen::Vector3d(0.5, 0.5, 0.5)));
+  // Black colors are treated as missing and ignored in the merged color.
   EXPECT_EQ(reconstruction.Point3D(merged_point3D_id).color,
-            Eigen::Vector3ub(10, 10, 10));
+            Eigen::Vector3ub(20, 20, 20));
+}
+
+TEST(Reconstruction, MergePoints3DColors) {
+  Reconstruction reconstruction;
+  GenerateReconstruction(3, &reconstruction);
+  const auto merged_color = [&reconstruction](const Eigen::Vector3ub& color1,
+                                              const Eigen::Vector3ub& color2) {
+    const point3D_t point3D_id1 =
+        reconstruction.AddPoint3D(Eigen::Vector3d(0, 0, 0), Track());
+    reconstruction.AddObservation(point3D_id1, TrackElement(1, 0));
+    reconstruction.AddObservation(point3D_id1, TrackElement(2, 0));
+    reconstruction.Point3D(point3D_id1).color = color1;
+    const point3D_t point3D_id2 =
+        reconstruction.AddPoint3D(Eigen::Vector3d(1, 1, 1), Track());
+    reconstruction.AddObservation(point3D_id2, TrackElement(3, 0));
+    reconstruction.Point3D(point3D_id2).color = color2;
+    const point3D_t merged_point3D_id =
+        reconstruction.MergePoints3D(point3D_id1, point3D_id2);
+    const Eigen::Vector3ub color =
+        reconstruction.Point3D(merged_point3D_id).color;
+    reconstruction.DeletePoint3D(merged_point3D_id);
+    return color;
+  };
+
+  const Eigen::Vector3ub kBlack(0, 0, 0);
+  // Weighted by track length.
+  EXPECT_EQ(
+      merged_color(Eigen::Vector3ub(30, 60, 90), Eigen::Vector3ub(90, 60, 30)),
+      Eigen::Vector3ub(50, 60, 70));
+  EXPECT_EQ(merged_color(Eigen::Vector3ub(30, 60, 90), kBlack),
+            Eigen::Vector3ub(30, 60, 90));
+  EXPECT_EQ(merged_color(kBlack, Eigen::Vector3ub(90, 60, 30)),
+            Eigen::Vector3ub(90, 60, 30));
+  EXPECT_EQ(merged_color(kBlack, kBlack), kBlack);
 }
 
 TEST(Reconstruction, DeletePoint3D) {
   Reconstruction reconstruction;
   GenerateReconstruction(1, &reconstruction);
   const point3D_t point3D_id =
-      reconstruction.AddPoint3D(Eigen::Vector3d::Random(), Track());
+      reconstruction.AddPoint3D(RandomEigenVectord<3>(), Track());
   reconstruction.AddObservation(point3D_id, TrackElement(1, 0));
   reconstruction.DeletePoint3D(point3D_id);
   EXPECT_FALSE(reconstruction.ExistsPoint3D(point3D_id));
@@ -952,7 +988,7 @@ TEST(Reconstruction, ComputeNumObservations) {
   Reconstruction reconstruction;
   GenerateReconstruction(2, &reconstruction);
   const point3D_t point3D_id1 =
-      reconstruction.AddPoint3D(Eigen::Vector3d::Random(), Track());
+      reconstruction.AddPoint3D(RandomEigenVectord<3>(), Track());
   EXPECT_EQ(reconstruction.ComputeNumObservations(), 0);
   reconstruction.AddObservation(point3D_id1, TrackElement(1, 0));
   EXPECT_EQ(reconstruction.ComputeNumObservations(), 1);
@@ -967,7 +1003,7 @@ TEST(Reconstruction, ComputeMeanTrackLength) {
   GenerateReconstruction(2, &reconstruction);
   EXPECT_EQ(reconstruction.ComputeMeanTrackLength(), 0);
   const point3D_t point3D_id1 =
-      reconstruction.AddPoint3D(Eigen::Vector3d::Random(), Track());
+      reconstruction.AddPoint3D(RandomEigenVectord<3>(), Track());
   EXPECT_EQ(reconstruction.ComputeMeanTrackLength(), 0);
   reconstruction.AddObservation(point3D_id1, TrackElement(1, 0));
   EXPECT_EQ(reconstruction.ComputeMeanTrackLength(), 1);
@@ -982,7 +1018,7 @@ TEST(Reconstruction, ComputeMeanObservationsPerRegImage) {
   GenerateReconstruction(2, &reconstruction);
   EXPECT_EQ(reconstruction.ComputeMeanObservationsPerRegImage(), 0);
   const point3D_t point3D_id1 =
-      reconstruction.AddPoint3D(Eigen::Vector3d::Random(), Track());
+      reconstruction.AddPoint3D(RandomEigenVectord<3>(), Track());
   EXPECT_EQ(reconstruction.ComputeMeanObservationsPerRegImage(), 0);
   reconstruction.AddObservation(point3D_id1, TrackElement(1, 0));
   EXPECT_EQ(reconstruction.ComputeMeanObservationsPerRegImage(), 0.5);
@@ -997,7 +1033,7 @@ TEST(Reconstruction, ComputeMeanReprojectionError) {
   GenerateReconstruction(2, &reconstruction);
   EXPECT_EQ(reconstruction.ComputeMeanReprojectionError(), 0);
   const point3D_t point3D_id1 =
-      reconstruction.AddPoint3D(Eigen::Vector3d::Random(), Track());
+      reconstruction.AddPoint3D(RandomEigenVectord<3>(), Track());
   EXPECT_EQ(reconstruction.ComputeMeanReprojectionError(), 0);
   reconstruction.Point3D(point3D_id1).error = 0.0;
   EXPECT_EQ(reconstruction.ComputeMeanReprojectionError(), 0);
@@ -1096,7 +1132,7 @@ TEST(Reconstruction, TranscribeImageIdsToDatabase) {
   track.AddElement(recon_image_ids.at(1), 1);
   track.AddElement(recon_image_ids.at(2), 2);
   const point3D_t point3D_id =
-      reconstruction.AddPoint3D(Eigen::Vector3d::Random(), track);
+      reconstruction.AddPoint3D(RandomEigenVectord<3>(), track);
 
   reconstruction.TranscribeImageIdsToDatabase(*database);
 
@@ -1143,7 +1179,7 @@ TEST(Reconstruction, IsValid) {
   Track track;
   track.AddElement(1, 0);
   track.AddElement(2, 1);
-  reconstruction.AddPoint3D(Eigen::Vector3d::Random(), track);
+  reconstruction.AddPoint3D(RandomEigenVectord<3>(), track);
   EXPECT_TRUE(reconstruction.IsValid());
 
   // Test empty frame pointer for image.
@@ -1175,7 +1211,7 @@ TEST(Reconstruction, DeRegisterFrame) {
   track.AddElement(1, 0);
   track.AddElement(2, 0);
   const point3D_t point3D_id =
-      reconstruction.AddPoint3D(Eigen::Vector3d::Random(), track);
+      reconstruction.AddPoint3D(RandomEigenVectord<3>(), track);
 
   EXPECT_EQ(reconstruction.NumRegFrames(), 3);
   EXPECT_EQ(reconstruction.NumRegImages(), 3);
@@ -1318,7 +1354,6 @@ TEST(Reconstruction, Point3DIds) {
 }
 
 TEST(Reconstruction, ReadWriteTextRoundtrip) {
-  SetPRNGSeed(0);
   Reconstruction reconstruction;
   SyntheticDatasetOptions synthetic_dataset_options;
   synthetic_dataset_options.num_rigs = 1;
@@ -1338,7 +1373,6 @@ TEST(Reconstruction, ReadWriteTextRoundtrip) {
 }
 
 TEST(Reconstruction, ReadWriteBinaryRoundtrip) {
-  SetPRNGSeed(0);
   Reconstruction reconstruction;
   SyntheticDatasetOptions synthetic_dataset_options;
   synthetic_dataset_options.num_rigs = 1;
@@ -1358,7 +1392,6 @@ TEST(Reconstruction, ReadWriteBinaryRoundtrip) {
 }
 
 TEST(Reconstruction, ReadAutoDetectFormat) {
-  SetPRNGSeed(0);
   Reconstruction reconstruction;
   SyntheticDatasetOptions synthetic_dataset_options;
   synthetic_dataset_options.num_rigs = 1;

@@ -29,38 +29,44 @@
 
 #pragma once
 
+#include <atomic>
+#include <csignal>
+
 namespace colmap {
 
-// Cooperative interrupt handling for long-running commands. Installs portable
-// SIGINT/SIGTERM handlers (POSIX sigaction, Windows console control handler)
-// that do nothing but set an async-signal-safe flag. The running command polls
-// IsInterruptRequested() (typically by wiring it into a controller's
-// "check if stopped" predicate) and shuts down cleanly, saving partial results,
-// then exits with the matching code (130 for SIGINT, 143 for SIGTERM).
-//
-// Rationale for the poll-don't-call design: it is not safe to call arbitrary
-// C++ (mutexes, allocation, std::function) from inside a signal handler, so the
-// handler only flips an atomic; the cooperative stop happens on a normal thread.
-// See memory/process_contract.md §8.
+// Thread-safe cancellation state for cooperative cancellation of long-running
+// operations. Cancellation tokens are single-use and remain cancelled once a
+// cancellation request has been made.
+class CancellationToken {
+ public:
+  void Cancel();
+  bool IsCancelled() const;
 
-// Installs the handlers. Idempotent; safe to call once at program start.
-void InstallInterruptHandlers();
+ private:
+  std::atomic<bool> is_cancelled_{false};
+};
 
-// True once SIGINT/SIGTERM has been received. Async-signal-safe to read.
-bool IsInterruptRequested();
+// Scoped handler for process interruption signals. The handler only records
+// the first signal so that normal code can perform cleanup at a safe point. A
+// second signal terminates the process immediately.
+class ScopedSignalHandler {
+ public:
+  ScopedSignalHandler();
+  ~ScopedSignalHandler();
 
-// The signal number that triggered the interrupt (e.g. SIGINT=2, SIGTERM=15),
-// or 0 if none received yet.
-int GetInterruptSignal();
+  ScopedSignalHandler(const ScopedSignalHandler&) = delete;
+  ScopedSignalHandler& operator=(const ScopedSignalHandler&) = delete;
 
-// Process exit code corresponding to the received signal (128 + signum), or
-// 0 if no interrupt has been requested.
-int GetInterruptExitCode();
+  int ReceivedSignal() const;
+  int GetExitCode() const;
 
-// Clears the interrupt state. Intended for unit tests; not for normal use.
-void ResetInterruptForTesting();
+  static bool IsInterruptRequested();
 
-// Simulates receiving `signum` without raising a real signal. Test-only.
-void SimulateInterruptForTesting(int signum);
+ private:
+  using SignalHandler = void (*)(int);
+
+  SignalHandler previous_sigint_handler_ = SIG_DFL;
+  SignalHandler previous_sigterm_handler_ = SIG_DFL;
+};
 
 }  // namespace colmap

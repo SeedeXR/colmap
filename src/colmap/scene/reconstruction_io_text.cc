@@ -36,16 +36,17 @@
 #include "colmap/scene/reconstruction_io_utils.h"
 #include "colmap/scene/track.h"
 #include "colmap/util/file.h"
+#include "colmap/util/hash_containers.h"
+#include "colmap/util/string.h"
 #include "colmap/util/types.h"
 
 #include <fstream>
-#include <locale>
 
 namespace colmap {
 
 void ReadRigsText(Reconstruction& reconstruction, std::istream& stream) {
   THROW_CHECK(stream.good());
-  stream.imbue(std::locale::classic());
+  SetFullPrecTextStream(stream);
 
   std::string line;
   std::string item;
@@ -58,7 +59,7 @@ void ReadRigsText(Reconstruction& reconstruction, std::istream& stream) {
     }
 
     std::stringstream line_stream(line);
-    line_stream.imbue(std::locale::classic());
+    SetFullPrecTextStream(line_stream);
 
     Rig rig;
 
@@ -115,7 +116,7 @@ void ReadRigsText(Reconstruction& reconstruction,
 
 void ReadCamerasText(Reconstruction& reconstruction, std::istream& stream) {
   THROW_CHECK(stream.good());
-  stream.imbue(std::locale::classic());
+  SetFullPrecTextStream(stream);
 
   std::string line;
   std::string item;
@@ -128,7 +129,7 @@ void ReadCamerasText(Reconstruction& reconstruction, std::istream& stream) {
     }
 
     std::stringstream line_stream(line);
-    line_stream.imbue(std::locale::classic());
+    SetFullPrecTextStream(line_stream);
 
     struct Camera camera;
 
@@ -158,7 +159,7 @@ void ReadCamerasText(Reconstruction& reconstruction,
 
 void ReadFramesText(Reconstruction& reconstruction, std::istream& stream) {
   THROW_CHECK(stream.good());
-  stream.imbue(std::locale::classic());
+  SetFullPrecTextStream(stream);
 
   std::string line;
   std::string item;
@@ -171,7 +172,7 @@ void ReadFramesText(Reconstruction& reconstruction, std::istream& stream) {
     }
 
     std::stringstream line_stream(line);
-    line_stream.imbue(std::locale::classic());
+    SetFullPrecTextStream(line_stream);
 
     Frame frame;
 
@@ -212,7 +213,7 @@ void ReadFramesText(Reconstruction& reconstruction,
 
 void ReadImagesText(Reconstruction& reconstruction, std::istream& stream) {
   THROW_CHECK(stream.good());
-  stream.imbue(std::locale::classic());
+  SetFullPrecTextStream(stream);
 
   // Handle backwards-compatibility for when we didn't have rigs and frames.
   const bool is_legacy_reconstruction =
@@ -221,7 +222,7 @@ void ReadImagesText(Reconstruction& reconstruction, std::istream& stream) {
     CreateOneRigPerCamera(reconstruction);
   }
 
-  const std::unordered_map<image_t, Frame*> image_to_frame =
+  const NodeHashMap<image_t, Frame*> image_to_frame =
       ExtractImageToFramePtr(reconstruction);
 
   std::string line;
@@ -236,7 +237,7 @@ void ReadImagesText(Reconstruction& reconstruction, std::istream& stream) {
     }
 
     std::stringstream line_stream1(line);
-    line_stream1.imbue(std::locale::classic());
+    SetFullPrecTextStream(line_stream1);
 
     // ID, CAM_FROM_WORLD, CAMERA_ID
     image_t image_id;
@@ -273,7 +274,7 @@ void ReadImagesText(Reconstruction& reconstruction, std::istream& stream) {
 
     StringTrim(&line);
     std::stringstream line_stream2(line);
-    line_stream2.imbue(std::locale::classic());
+    SetFullPrecTextStream(line_stream2);
 
     points2D.clear();
     point3D_ids.clear();
@@ -315,7 +316,7 @@ void ReadImagesText(Reconstruction& reconstruction,
 
 void ReadPoints3DText(Reconstruction& reconstruction, std::istream& stream) {
   THROW_CHECK(stream.good());
-  stream.imbue(std::locale::classic());
+  SetFullPrecTextStream(stream);
 
   std::string line;
 
@@ -327,7 +328,7 @@ void ReadPoints3DText(Reconstruction& reconstruction, std::istream& stream) {
     }
 
     std::stringstream line_stream(line);
-    line_stream.imbue(std::locale::classic());
+    SetFullPrecTextStream(line_stream);
 
     // ID
     point3D_t point3D_id;
@@ -369,9 +370,7 @@ void ReadPoints3DText(Reconstruction& reconstruction,
 void WriteRigsText(const Reconstruction& reconstruction, std::ostream& stream) {
   THROW_CHECK(stream.good());
 
-  // Ensure that we don't loose any precision by storing in text.
-  stream.imbue(std::locale::classic());
-  stream.precision(17);
+  SetFullPrecTextStream(stream);
 
   stream << "# Rig calib list with one line of data per calib:\n";
   stream << "#   RIG_ID, NUM_SENSORS, REF_SENSOR_TYPE, REF_SENSOR_ID, "
@@ -383,8 +382,7 @@ void WriteRigsText(const Reconstruction& reconstruction, std::ostream& stream) {
     const Rig& rig = reconstruction.Rig(rig_id);
 
     std::ostringstream line;
-    line.imbue(std::locale::classic());
-    line.precision(17);
+    SetFullPrecTextStream(line);
 
     line << rig_id << " ";
 
@@ -431,9 +429,7 @@ void WriteCamerasText(const Reconstruction& reconstruction,
                       std::ostream& stream) {
   THROW_CHECK(stream.good());
 
-  // Ensure that we don't loose any precision by storing in text.
-  stream.imbue(std::locale::classic());
-  stream.precision(17);
+  SetFullPrecTextStream(stream);
 
   stream << "# Camera list with one line of data per camera:\n";
   stream << "#   CAMERA_ID, MODEL, WIDTH, HEIGHT, PARAMS[]\n";
@@ -443,8 +439,7 @@ void WriteCamerasText(const Reconstruction& reconstruction,
     const Camera& camera = reconstruction.Camera(camera_id);
 
     std::ostringstream line;
-    line.imbue(std::locale::classic());
-    line.precision(17);
+    SetFullPrecTextStream(line);
 
     line << camera_id << " ";
     line << camera.ModelName() << " ";
@@ -477,17 +472,13 @@ void WriteFramesText(const Reconstruction& reconstruction,
       reconstruction.Frames(),
       [](const Frame& frame) { return frame.HasPose(); });
 
-  // Ensure that we don't loose any precision by storing in text.
-  stream.imbue(std::locale::classic());
-  stream.precision(17);
+  SetFullPrecTextStream(stream);
 
   stream << "# Frame list with one line of data per frame:\n";
   stream << "#   FRAME_ID, RIG_ID, "
             "RIG_FROM_WORLD[QW, QX, QY, QZ, TX, TY, TZ], NUM_DATA_IDS, "
             "DATA_IDS[] as (SENSOR_TYPE, SENSOR_ID, DATA_ID)\n";
   stream << "# Number of frames: " << frame_ids.size() << '\n';
-
-  stream.precision(17);
 
   for (const frame_t frame_id : frame_ids) {
     const Frame& frame = reconstruction.Frame(frame_id);
@@ -526,9 +517,7 @@ void WriteImagesText(const Reconstruction& reconstruction,
                      std::ostream& stream) {
   THROW_CHECK(stream.good());
 
-  // Ensure that we don't loose any precision by storing in text.
-  stream.imbue(std::locale::classic());
-  stream.precision(17);
+  SetFullPrecTextStream(stream);
 
   stream << "# Image list with two lines of data per image:\n";
   stream << "#   IMAGE_ID, QW, QX, QY, QZ, TX, TY, TZ, CAMERA_ID, "
@@ -539,8 +528,7 @@ void WriteImagesText(const Reconstruction& reconstruction,
          << reconstruction.ComputeMeanObservationsPerRegImage() << '\n';
 
   std::ostringstream line;
-  line.imbue(std::locale::classic());
-  line.precision(17);
+  SetFullPrecTextStream(line);
 
   for (const image_t image_id : reconstruction.RegImageIds()) {
     const Image& image = reconstruction.Image(image_id);
@@ -595,9 +583,7 @@ void WritePoints3DText(const Reconstruction& reconstruction,
                        std::ostream& stream) {
   THROW_CHECK(stream.good());
 
-  // Ensure that we don't loose any precision by storing in text.
-  stream.imbue(std::locale::classic());
-  stream.precision(17);
+  SetFullPrecTextStream(stream);
 
   stream << "# 3D point list with one line of data per point:\n";
   stream << "#   POINT3D_ID, X, Y, Z, R, G, B, ERROR, "
@@ -620,8 +606,7 @@ void WritePoints3DText(const Reconstruction& reconstruction,
     stream << point3D.error << " ";
 
     std::ostringstream line;
-    line.imbue(std::locale::classic());
-    line.precision(17);
+    SetFullPrecTextStream(line);
 
     for (const auto& track_el : point3D.track.Elements()) {
       line << track_el.image_id << " ";

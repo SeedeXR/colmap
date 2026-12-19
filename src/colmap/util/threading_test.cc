@@ -30,7 +30,7 @@
 #include "colmap/util/threading.h"
 
 #include "colmap/util/logging.h"
-#include "colmap/util/signal_handler.h"
+#include "colmap/util/cancellation.h"
 
 #include <csignal>
 
@@ -980,16 +980,18 @@ TEST(Thread, InterruptRequestStops) {
     void Run() override {}
   };
 
-  ResetInterruptForTesting();
   TestThread thread;
   EXPECT_FALSE(thread.IsStopped());
-  // A process-level interrupt (SIGINT/SIGTERM) is treated as a stop request for
-  // every thread, so cooperative loops that poll IsStopped() (directly or via a
-  // controller's CheckIfStopped predicate) shut down on Ctrl-C. See
-  // util/signal_handler.h.
-  SimulateInterruptForTesting(SIGINT);
-  EXPECT_TRUE(thread.IsStopped());
-  ResetInterruptForTesting();
+  {
+    // A process-level interrupt (SIGINT/SIGTERM) is treated as a stop request
+    // for every thread, so cooperative loops that poll IsStopped() (directly or
+    // via a controller's CheckIfStopped predicate) shut down on Ctrl-C. See
+    // util/cancellation.h.
+    ScopedSignalHandler signal_handler;
+    std::raise(SIGINT);
+    EXPECT_TRUE(thread.IsStopped());
+  }
+  // Leaving the handler's scope clears the interrupt.
   EXPECT_FALSE(thread.IsStopped());
 }
 

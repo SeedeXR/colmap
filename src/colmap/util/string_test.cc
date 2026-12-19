@@ -29,6 +29,8 @@
 
 #include "colmap/util/string.h"
 
+#include "colmap/util/hash_containers.h"
+
 #include <locale>
 
 #include <gtest/gtest.h>
@@ -238,7 +240,7 @@ TEST(JsonEscape, Nominal) {
 }
 
 TEST(ConversionBetweenPlatformAndUTF8, NonASCIIStringRoundtrip) {
-  const std::unordered_map<int, std::string> kCodePageToUTF8Strings = {
+  const NodeHashMap<int, std::string> kCodePageToUTF8Strings = {
       {// English
        {0, u8"Bundle Adjustment"},
        // Simplified Chinese
@@ -320,6 +322,31 @@ TEST(StringToDouble, LocaleIndependence) {
   EXPECT_DOUBLE_EQ(StringToDouble("0.2"), 0.2);
   EXPECT_DOUBLE_EQ(StringToDouble("0.3"), 0.3);
   EXPECT_DOUBLE_EQ(StringToDouble("-1.23e5"), -1.23e5);
+
+  // Restore original locale.
+  std::locale::global(original_locale);
+}
+
+TEST(SetFullPrecTextStream, LocaleAndPrecision) {
+  // Install a global locale that uses comma as decimal separator.
+  const std::locale original_locale = std::locale::global(
+      std::locale(std::locale::classic(), new CommaDecimalFacet));
+
+  std::ostringstream oss;
+  oss.precision(6);
+  SetFullPrecTextStream(oss);
+  EXPECT_EQ(oss.precision(), 17);
+  EXPECT_EQ(oss.getloc(), std::locale::classic());
+
+  // Full precision round-trips doubles and always uses '.' separator.
+  const double value = 0.12345678901234568;
+  oss << value;
+  EXPECT_EQ(oss.str().find(','), std::string::npos);
+  std::istringstream iss(oss.str());
+  SetFullPrecTextStream(iss);
+  double parsed = 0;
+  ASSERT_TRUE(iss >> parsed);
+  EXPECT_DOUBLE_EQ(parsed, value);
 
   // Restore original locale.
   std::locale::global(original_locale);
