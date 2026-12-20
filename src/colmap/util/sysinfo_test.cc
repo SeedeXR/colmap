@@ -121,6 +121,28 @@ TEST(RecommendNumThreadsForMemory, Nominal) {
   EXPECT_EQ(RecommendNumThreadsForMemory(8 * gb, 0, gb, 0), 1);
 }
 
+TEST(RecommendMaxImageSizeForMemory, Nominal) {
+  // ALIKED calibration: 0.3 GB base + 2600 bytes/pixel, sizes in [640, 1600],
+  // sized for square images (the most pixels for a given long side).
+  const uint64_t gb = 1024ull * 1024ull * 1024ull;
+  const uint64_t base = 300000000;
+  // 6 GiB: a square 1600 px image would need ~7 GB, so the side shrinks.
+  EXPECT_EQ(RecommendMaxImageSizeForMemory(6 * gb, base, 2600, 640, 1600),
+            1537);
+  EXPECT_EQ(RecommendMaxImageSizeForMemory(4 * gb, base, 2600, 640, 1600),
+            1239);
+  EXPECT_EQ(RecommendMaxImageSizeForMemory(2 * gb, base, 2600, 640, 1600), 842);
+  // A generous budget keeps the requested size.
+  EXPECT_EQ(RecommendMaxImageSizeForMemory(16 * gb, base, 2600, 640, 1600),
+            1600);
+  // Below the base overhead, clamp to the minimum.
+  EXPECT_EQ(RecommendMaxImageSizeForMemory(gb / 4, base, 2600, 640, 1600), 640);
+  // Zero budget disables the cap.
+  EXPECT_EQ(RecommendMaxImageSizeForMemory(0, base, 2600, 640, 1600), 1600);
+  // A requested size already below the minimum is kept as is.
+  EXPECT_EQ(RecommendMaxImageSizeForMemory(4 * gb, base, 2600, 640, 512), 512);
+}
+
 TEST(FormatSystemInfoJson, IsParseableShape) {
   const std::string json = FormatSystemInfoJson(GetSystemInfo());
   EXPECT_FALSE(json.empty());

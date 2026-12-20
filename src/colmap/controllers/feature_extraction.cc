@@ -58,7 +58,8 @@ int ComputeCpuExtractionThreads(const FeatureExtractionOptions& options) {
   // Automatic + CPU: prefer performance cores (no change on symmetric CPUs).
   int threads = std::min(baseline, GetNumPerformanceCores());
 
-  // Optional hard memory budget (SIFT only; ALIKED manages its own RAM).
+  // Optional hard memory budget (SIFT threads; ALIKED instead caps its image
+  // size, see CapAlikedImageSizeForMemory).
   if (options.max_memory_gb > 0.0 &&
       options.type == FeatureExtractorType::SIFT) {
     const int eff_size = options.EffMaxImageSize();
@@ -87,6 +88,51 @@ int ComputeCpuExtractionThreads(const FeatureExtractionOptions& options) {
                      baseline));
   }
   return threads;
+}
+
+// Returns `options` with ALIKED's image size lowered to fit max_memory_gb.
+// ALIKED runs one extractor whose activations scale with image pixels; thread
+// count barely changes its ~4 GB peak at the default 1600 px, so the size is
+// the only lever. Calibrated on an Apple M4 (CPU, memory pattern off): peak
+// RSS 0.96/1.78/3.32/4.36/~8 GB at 640/960/1280/1600/2000 px (4:3 images),
+// enveloped by 0.3 GB + 2600 bytes/pixel. The budget is a hard cap: it also
+// lowers explicit or quality-preset sizes. max_memory_gb=0 (default) keeps
+// full quality. Apple-only, where it was calibrated and where every ONNX
+// provider (CPU or CoreML) uses the same unified memory; other platforms keep
+// upstream behavior.
+FeatureExtractionOptions CapAlikedImageSizeForMemory(
+    FeatureExtractionOptions options) {
+#ifdef __APPLE__
+  const bool is_aliked = options.type == FeatureExtractorType::ALIKED_N16ROT ||
+                         options.type == FeatureExtractorType::ALIKED_N32;
+  if (!is_aliked || options.max_memory_gb <= 0.0) {
+    return options;
+  }
+  constexpr uint64_t kBaseOverheadBytes = 300000000;
+  constexpr double kBytesPerPixel = 2600.0;
+  constexpr int kMinImageSize = 640;
+  const int requested_size = options.EffMaxImageSize();
+  const int size =
+      RecommendMaxImageSizeForMemory(GiBToBytes(options.max_memory_gb),
+                                     kBaseOverheadBytes,
+                                     kBytesPerPixel,
+                                     kMinImageSize,
+                                     requested_size);
+  if (size < requested_size) {
+    options.max_image_size = size;
+    LOG(INFO) << "Resource-aware feature extraction: ALIKED max image size "
+              << size << " px (requested " << requested_size << ") to fit "
+              << options.max_memory_gb << " GB. Unset "
+              << "--FeatureExtraction.max_memory_gb for full quality.";
+    ProgressReporter::Default().Warning(
+        "feature_extraction",
+        StringPrintf("ALIKED image size limited to %d px (requested %d) to "
+                     "bound memory",
+                     size,
+                     requested_size));
+  }
+#endif  // __APPLE__
+  return options;
 }
 
 // Surfaces the largest measured extraction win (memory/profiling 2026-06-12):
@@ -434,7 +480,7 @@ class FeatureExtractorController : public Thread {
                              const ImageReaderOptions& reader_options,
                              const FeatureExtractionOptions& extraction_options)
       : reader_options_(reader_options),
-        extraction_options_(extraction_options),
+        extraction_options_(CapAlikedImageSizeForMemory(extraction_options)),
         database_(Database::Open(database_path)),
         image_reader_(reader_options_, database_.get()) {
     THROW_CHECK(reader_options_.Check());
