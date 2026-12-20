@@ -165,7 +165,19 @@ def verify():
 
 
 def main():
-    shutil.rmtree(LIB, ignore_errors=True)
+    # Start from an empty bundle so nothing from a previous build (binary,
+    # dylibs, docs) can leak in. Only the curated models/ folder is kept, so
+    # the source binary must not live in the folder being cleared.
+    root = os.path.realpath(ROOT) + os.sep
+    if os.path.realpath(SRC_BIN).startswith(root):
+        sys.exit(
+            f"source binary {SRC_BIN} is inside {ROOT}; pass a build-tree binary"
+        )
+    os.makedirs(ROOT, exist_ok=True)
+    for name in set(os.listdir(ROOT)) - {"models"}:
+        path = os.path.join(ROOT, name)
+        is_dir = os.path.isdir(path) and not os.path.islink(path)
+        shutil.rmtree(path) if is_dir else os.remove(path)
     os.makedirs(LIB)
     shutil.copy2(SRC_BIN, BIN)
     os.chmod(BIN, 0o755)

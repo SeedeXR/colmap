@@ -12,11 +12,20 @@ set -e
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &> /dev/null && pwd)
 
-pip install \
+# Build against an explicit COLMAP install, never whatever find_package() hits
+# first: a stale system install (e.g. /usr/local) would silently be used.
+if [ -z "${colmap_DIR:-}" ]; then
+    echo "error: set colmap_DIR to this tree's COLMAP install prefix, e.g." >&2
+    echo "  cmake --install build --prefix install && colmap_DIR=\$PWD/install $0" >&2
+    exit 1
+fi
+
+# uv installs into the active virtual environment (create one with `uv venv`).
+uv pip install \
     --no-build-isolation \
-    -Cbuild-dir="$script_dir/build" \
-    -ve \
-    "$script_dir/.."
+    --config-settings build-dir="$script_dir/build" \
+    -v \
+    -e "$script_dir/.."
 
 # Symlink the compiled _core extension into the source tree so that the
 # editable install (which adds python/ to sys.path) can find it.

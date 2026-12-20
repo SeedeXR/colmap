@@ -138,7 +138,7 @@ colmap_DIR=./install ./python/incremental_build.sh  # Fast incremental build
 colmap_DIR=./install ./python/build.sh              # Clean build (slower)
 ```
 
-If there is a local `.python-version` file, use pyenv/uv for Python commands, `pip install`, and building pycolmap.
+Use **uv** (not pip) for all Python work: `uv venv && source .venv/bin/activate` before the build scripts above (they call `uv pip install`), `uv pip install` for packages, and `uvx ruff==0.16.10` / `uvx clang-format==23.1.3` for the pinned formatters.
 
 ## Testing
 

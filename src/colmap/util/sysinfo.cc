@@ -32,6 +32,7 @@
 #include "colmap/util/string.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <sstream>
 #include <string>
@@ -358,6 +359,23 @@ int RecommendNumThreadsForMemory(uint64_t budget_bytes,
     fit = 1;  // Always allow at least one worker, even over budget.
   }
   return std::min(fit, max_threads);
+}
+
+int RecommendMaxImageSizeForMemory(uint64_t budget_bytes,
+                                   uint64_t base_overhead_bytes,
+                                   double bytes_per_pixel,
+                                   int min_size,
+                                   int max_size) {
+  if (budget_bytes == 0 || max_size <= min_size) {
+    return max_size;
+  }
+  const double usable =
+      budget_bytes > base_overhead_bytes
+          ? static_cast<double>(budget_bytes - base_overhead_bytes)
+          : 0.0;
+  // Square images have the most pixels for a given long side: w = sqrt(px).
+  const int size = static_cast<int>(std::sqrt(usable / bytes_per_pixel));
+  return std::clamp(size, min_size, max_size);
 }
 
 double BytesToGiB(uint64_t bytes) {

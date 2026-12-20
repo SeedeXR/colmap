@@ -46,9 +46,11 @@ struct FeatureExtractionOptions : public FeatureExtractionTypeOptions {
   // When > 0 and num_threads is automatic (<= 0), the number of CPU extraction
   // threads is reduced so the estimated peak working set fits this budget --
   // useful on memory-constrained machines (e.g. 16 GB laptops) to keep COLMAP
-  // from exhausting RAM and starving other applications. 0 disables the cap
-  // (default), preserving historical behavior on all platforms. Ignored for
-  // GPU extraction.
+  // from exhausting RAM and starving other applications. For ALIKED on Apple
+  // (one extractor whose memory scales with image pixels) it instead caps
+  // max_image_size, including explicit and quality-preset sizes. 0 disables
+  // the cap (default, full quality), preserving historical behavior on all
+  // platforms. Ignored for GPU extraction.
   double max_memory_gb = 0.0;
 
   // Whether to use the GPU for feature extraction.

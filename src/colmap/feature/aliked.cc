@@ -67,14 +67,30 @@ struct InputPadder {
   std::vector<float> padded_;
 };
 
+// ONNX Runtime's memory-pattern planner for the ALIKED session. Measured on
+// an Apple M4 (CPU provider, 4x 7 MP images at the default 1600 px cap): on,
+// peak RSS varied 5.8-8.5 GB; off, a stable 4.1-4.4 GB with identical
+// keypoints. Matchers keep it on (it made LightGlue slower). Apple-only:
+// other platforms/providers are unmeasured, so upstream behavior is kept.
+#ifdef __APPLE__
+constexpr bool kAlikedMemPattern = false;
+#else
+constexpr bool kAlikedMemPattern = true;
+#endif
+
 class AlikedFeatureExtractor : public FeatureExtractor {
  public:
   explicit AlikedFeatureExtractor(const FeatureExtractionOptions& options)
       : options_(options),
+        // Memory pattern off on Apple (see kAlikedMemPattern above).
         model_(GetExtractorModelPath(options),
                options.num_threads,
                options.use_gpu,
-               options.gpu_index) {
+               options.gpu_index,
+               /*inference_limiter=*/nullptr,
+               /*allow_session_replicas=*/true,
+               /*shrink_arena_when_memory_low=*/false,
+               /*enable_mem_pattern=*/kAlikedMemPattern) {
     THROW_CHECK(options.Check());
 
     // Validate sparse model inputs: image [1, 3, H, W], max_keypoints (scalar),

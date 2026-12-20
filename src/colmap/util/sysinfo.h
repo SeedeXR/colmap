@@ -93,6 +93,17 @@ int RecommendNumThreadsForMemory(uint64_t budget_bytes,
                                  uint64_t per_thread_bytes,
                                  int max_threads);
 
+// Largest image long side whose estimated peak working set, base_overhead_bytes
+// + bytes_per_pixel * pixels, fits budget_bytes even for square images (the
+// worst case for a long-side cap),
+// clamped to [min_size, max_size]. Returns max_size when budget_bytes is 0
+// (no budget).
+int RecommendMaxImageSizeForMemory(uint64_t budget_bytes,
+                                   uint64_t base_overhead_bytes,
+                                   double bytes_per_pixel,
+                                   int min_size,
+                                   int max_size);
+
 // Convenience: bytes -> gibibytes (1024^3).
 double BytesToGiB(uint64_t bytes);
 
