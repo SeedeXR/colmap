@@ -1,19 +1,17 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <vector>
+
+#include <cuda_runtime.h>
 
 #include "shared_indices.h"
 #include "solver_params.h"
-#include <cuda_runtime.h>
 
 namespace caspar {
 
-enum class ExitReason {
-  MAX_ITERATIONS,
-  CONVERGED_SCORE_THRESHOLD,
-  CONVERGED_DIAG_EXIT
-};
+enum class ExitReason { MAX_ITERATIONS, CONVERGED_SCORE_THRESHOLD, CONVERGED_DIAG_EXIT };
 
 struct IterationData {
   int solver_iter;
@@ -45,123 +43,87 @@ class GraphSolver {
    * @param PinholeCalib_num_max the maximum number of PinholeCalibs
    * @param PinholeFocal_num_max the maximum number of PinholeFocals
    * @param PinholePose_num_max the maximum number of PinholePoses
-   * @param PinholePrincipalPoint_num_max the maximum number of
-   * PinholePrincipalPoints
+   * @param PinholePrincipalPoint_num_max the maximum number of PinholePrincipalPoints
    * @param Point_num_max the maximum number of Points
    * @param SimpleRadialCalib_num_max the maximum number of SimpleRadialCalibs
-   * @param SimpleRadialFocalAndExtra_num_max the maximum number of
-   * SimpleRadialFocalAndExtras
+   * @param SimpleRadialFocalAndExtra_num_max the maximum number of SimpleRadialFocalAndExtras
    * @param SimpleRadialPose_num_max the maximum number of SimpleRadialPoses
-   * @param SimpleRadialPrincipalPoint_num_max the maximum number of
-   * SimpleRadialPrincipalPoints
+   * @param SimpleRadialPrincipalPoint_num_max the maximum number of SimpleRadialPrincipalPoints
    * @param simple_radial_num_max the maximum number of simple_radials
-   * @param simple_radial_fixed_pose_num_max the maximum number of
-   * simple_radial_fixed_poses
-   * @param simple_radial_fixed_point_num_max the maximum number of
-   * simple_radial_fixed_points
+   * @param simple_radial_fixed_pose_num_max the maximum number of simple_radial_fixed_poses
+   * @param simple_radial_fixed_point_num_max the maximum number of simple_radial_fixed_points
    * @param simple_radial_fixed_pose_fixed_point_num_max the maximum number of
    * simple_radial_fixed_pose_fixed_points
    * @param pinhole_num_max the maximum number of pinholes
    * @param pinhole_fixed_pose_num_max the maximum number of pinhole_fixed_poses
-   * @param pinhole_fixed_point_num_max the maximum number of
-   * pinhole_fixed_points
+   * @param pinhole_fixed_point_num_max the maximum number of pinhole_fixed_points
    * @param pinhole_fixed_pose_fixed_point_num_max the maximum number of
    * pinhole_fixed_pose_fixed_points
-   * @param simple_radial_split_fixed_focal_and_extra_num_max the maximum number
-   * of simple_radial_split_fixed_focal_and_extras
-   * @param simple_radial_split_fixed_principal_point_num_max the maximum number
-   * of simple_radial_split_fixed_principal_points
-   * @param simple_radial_split_fixed_pose_fixed_focal_and_extra_num_max the
-   * maximum number of simple_radial_split_fixed_pose_fixed_focal_and_extras
-   * @param simple_radial_split_fixed_pose_fixed_principal_point_num_max the
-   * maximum number of simple_radial_split_fixed_pose_fixed_principal_points
-   * @param
-   * simple_radial_split_fixed_focal_and_extra_fixed_principal_point_num_max the
-   * maximum number of
-   * simple_radial_split_fixed_focal_and_extra_fixed_principal_points
-   * @param simple_radial_split_fixed_focal_and_extra_fixed_point_num_max the
-   * maximum number of simple_radial_split_fixed_focal_and_extra_fixed_points
-   * @param simple_radial_split_fixed_principal_point_fixed_point_num_max the
-   * maximum number of simple_radial_split_fixed_principal_point_fixed_points
-   * @param
-   * simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_principal_point_num_max
-   * the maximum number of
-   * simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_principal_points
-   * @param
-   * simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_point_num_max
-   * the maximum number of
-   * simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_points
-   * @param
-   * simple_radial_split_fixed_pose_fixed_principal_point_fixed_point_num_max
-   * the maximum number of
-   * simple_radial_split_fixed_pose_fixed_principal_point_fixed_points
-   * @param
-   * simple_radial_split_fixed_focal_and_extra_fixed_principal_point_fixed_point_num_max
-   * the maximum number of
-   * simple_radial_split_fixed_focal_and_extra_fixed_principal_point_fixed_points
-   * @param pinhole_split_fixed_focal_num_max the maximum number of
-   * pinhole_split_fixed_focals
+   * @param simple_radial_split_fixed_focal_and_extra_num_max the maximum number of
+   * simple_radial_split_fixed_focal_and_extras
+   * @param simple_radial_split_fixed_principal_point_num_max the maximum number of
+   * simple_radial_split_fixed_principal_points
+   * @param simple_radial_split_fixed_pose_fixed_focal_and_extra_num_max the maximum number of
+   * simple_radial_split_fixed_pose_fixed_focal_and_extras
+   * @param simple_radial_split_fixed_pose_fixed_principal_point_num_max the maximum number of
+   * simple_radial_split_fixed_pose_fixed_principal_points
+   * @param simple_radial_split_fixed_focal_and_extra_fixed_principal_point_num_max the maximum
+   * number of simple_radial_split_fixed_focal_and_extra_fixed_principal_points
+   * @param simple_radial_split_fixed_focal_and_extra_fixed_point_num_max the maximum number of
+   * simple_radial_split_fixed_focal_and_extra_fixed_points
+   * @param simple_radial_split_fixed_principal_point_fixed_point_num_max the maximum number of
+   * simple_radial_split_fixed_principal_point_fixed_points
+   * @param simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_principal_point_num_max the
+   * maximum number of simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_principal_points
+   * @param simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_point_num_max the maximum
+   * number of simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_points
+   * @param simple_radial_split_fixed_pose_fixed_principal_point_fixed_point_num_max the maximum
+   * number of simple_radial_split_fixed_pose_fixed_principal_point_fixed_points
+   * @param simple_radial_split_fixed_focal_and_extra_fixed_principal_point_fixed_point_num_max the
+   * maximum number of simple_radial_split_fixed_focal_and_extra_fixed_principal_point_fixed_points
+   * @param pinhole_split_fixed_focal_num_max the maximum number of pinhole_split_fixed_focals
    * @param pinhole_split_fixed_principal_point_num_max the maximum number of
    * pinhole_split_fixed_principal_points
    * @param pinhole_split_fixed_pose_fixed_focal_num_max the maximum number of
    * pinhole_split_fixed_pose_fixed_focals
-   * @param pinhole_split_fixed_pose_fixed_principal_point_num_max the maximum
-   * number of pinhole_split_fixed_pose_fixed_principal_points
-   * @param pinhole_split_fixed_focal_fixed_principal_point_num_max the maximum
-   * number of pinhole_split_fixed_focal_fixed_principal_points
+   * @param pinhole_split_fixed_pose_fixed_principal_point_num_max the maximum number of
+   * pinhole_split_fixed_pose_fixed_principal_points
+   * @param pinhole_split_fixed_focal_fixed_principal_point_num_max the maximum number of
+   * pinhole_split_fixed_focal_fixed_principal_points
    * @param pinhole_split_fixed_focal_fixed_point_num_max the maximum number of
    * pinhole_split_fixed_focal_fixed_points
-   * @param pinhole_split_fixed_principal_point_fixed_point_num_max the maximum
-   * number of pinhole_split_fixed_principal_point_fixed_points
-   * @param pinhole_split_fixed_pose_fixed_focal_fixed_principal_point_num_max
-   * the maximum number of
+   * @param pinhole_split_fixed_principal_point_fixed_point_num_max the maximum number of
+   * pinhole_split_fixed_principal_point_fixed_points
+   * @param pinhole_split_fixed_pose_fixed_focal_fixed_principal_point_num_max the maximum number of
    * pinhole_split_fixed_pose_fixed_focal_fixed_principal_points
-   * @param pinhole_split_fixed_pose_fixed_focal_fixed_point_num_max the maximum
-   * number of pinhole_split_fixed_pose_fixed_focal_fixed_points
-   * @param pinhole_split_fixed_pose_fixed_principal_point_fixed_point_num_max
-   * the maximum number of
+   * @param pinhole_split_fixed_pose_fixed_focal_fixed_point_num_max the maximum number of
+   * pinhole_split_fixed_pose_fixed_focal_fixed_points
+   * @param pinhole_split_fixed_pose_fixed_principal_point_fixed_point_num_max the maximum number of
    * pinhole_split_fixed_pose_fixed_principal_point_fixed_points
-   * @param pinhole_split_fixed_focal_fixed_principal_point_fixed_point_num_max
-   * the maximum number of
-   * pinhole_split_fixed_focal_fixed_principal_point_fixed_points
+   * @param pinhole_split_fixed_focal_fixed_principal_point_fixed_point_num_max the maximum number
+   * of pinhole_split_fixed_focal_fixed_principal_point_fixed_points
    */
   GraphSolver(
-      const SolverParams<double>& params,
-      size_t PinholeCalib_num_max,
-      size_t PinholeFocal_num_max,
-      size_t PinholePose_num_max,
-      size_t PinholePrincipalPoint_num_max,
-      size_t Point_num_max,
-      size_t SimpleRadialCalib_num_max,
-      size_t SimpleRadialFocalAndExtra_num_max,
-      size_t SimpleRadialPose_num_max,
-      size_t SimpleRadialPrincipalPoint_num_max,
-      size_t simple_radial_num_max,
-      size_t simple_radial_fixed_pose_num_max,
-      size_t simple_radial_fixed_point_num_max,
-      size_t simple_radial_fixed_pose_fixed_point_num_max,
-      size_t pinhole_num_max,
-      size_t pinhole_fixed_pose_num_max,
-      size_t pinhole_fixed_point_num_max,
+      const SolverParams<double>& params, size_t PinholeCalib_num_max, size_t PinholeFocal_num_max,
+      size_t PinholePose_num_max, size_t PinholePrincipalPoint_num_max, size_t Point_num_max,
+      size_t SimpleRadialCalib_num_max, size_t SimpleRadialFocalAndExtra_num_max,
+      size_t SimpleRadialPose_num_max, size_t SimpleRadialPrincipalPoint_num_max,
+      size_t simple_radial_num_max, size_t simple_radial_fixed_pose_num_max,
+      size_t simple_radial_fixed_point_num_max, size_t simple_radial_fixed_pose_fixed_point_num_max,
+      size_t pinhole_num_max, size_t pinhole_fixed_pose_num_max, size_t pinhole_fixed_point_num_max,
       size_t pinhole_fixed_pose_fixed_point_num_max,
       size_t simple_radial_split_fixed_focal_and_extra_num_max,
       size_t simple_radial_split_fixed_principal_point_num_max,
       size_t simple_radial_split_fixed_pose_fixed_focal_and_extra_num_max,
       size_t simple_radial_split_fixed_pose_fixed_principal_point_num_max,
-      size_t
-          simple_radial_split_fixed_focal_and_extra_fixed_principal_point_num_max,
+      size_t simple_radial_split_fixed_focal_and_extra_fixed_principal_point_num_max,
       size_t simple_radial_split_fixed_focal_and_extra_fixed_point_num_max,
       size_t simple_radial_split_fixed_principal_point_fixed_point_num_max,
-      size_t
-          simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_principal_point_num_max,
-      size_t
-          simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_point_num_max,
-      size_t
-          simple_radial_split_fixed_pose_fixed_principal_point_fixed_point_num_max,
-      size_t
-          simple_radial_split_fixed_focal_and_extra_fixed_principal_point_fixed_point_num_max,
-      size_t pinhole_split_fixed_focal_num_max,
-      size_t pinhole_split_fixed_principal_point_num_max,
+      size_t simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_principal_point_num_max,
+      size_t simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_point_num_max,
+      size_t simple_radial_split_fixed_pose_fixed_principal_point_fixed_point_num_max,
+      size_t simple_radial_split_fixed_focal_and_extra_fixed_principal_point_fixed_point_num_max,
+      size_t pinhole_split_fixed_focal_num_max, size_t pinhole_split_fixed_principal_point_num_max,
       size_t pinhole_split_fixed_pose_fixed_focal_num_max,
       size_t pinhole_split_fixed_pose_fixed_principal_point_num_max,
       size_t pinhole_split_fixed_focal_fixed_principal_point_num_max,
@@ -170,8 +132,7 @@ class GraphSolver {
       size_t pinhole_split_fixed_pose_fixed_focal_fixed_principal_point_num_max,
       size_t pinhole_split_fixed_pose_fixed_focal_fixed_point_num_max,
       size_t pinhole_split_fixed_pose_fixed_principal_point_fixed_point_num_max,
-      size_t
-          pinhole_split_fixed_focal_fixed_principal_point_fixed_point_num_max,
+      size_t pinhole_split_fixed_focal_fixed_principal_point_fixed_point_num_max,
       int device_id = 0);
 
   // This class is managing cuda memory and cannot be copied.
@@ -181,7 +142,7 @@ class GraphSolver {
   GraphSolver(GraphSolver&&) = default;
   GraphSolver& operator=(GraphSolver&&) = default;
 
-  ~GraphSolver();
+  ~GraphSolver() = default;
 
   /**
    * Set the solver parameters.
@@ -196,8 +157,8 @@ class GraphSolver {
   /**
    * Finish the indices.
    *
-   * This function has to be called after all indices are set and before the
-   * solve function is called.
+   * This function has to be called after all indices are set and before the solve function is
+   * called.
    */
   void finish_indices();
 
@@ -207,100 +168,76 @@ class GraphSolver {
   size_t get_allocation_size();
 
   /**
-   * Set the current value for the PinholeCalib nodes from the stacked host
-   * data.
+   * Set the current value for the PinholeCalib nodes from the stacked host data.
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetPinholeCalibNodesFromStackedHost(const double* const data,
-                                           size_t offset,
-                                           size_t num);
+  void SetPinholeCalibNodesFromStackedHost(const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current value for the PinholeCalib nodes from the stacked device
-   * data.
+   * Set the current value for the PinholeCalib nodes from the stacked device data.
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetPinholeCalibNodesFromStackedDevice(const double* const data,
-                                             size_t offset,
-                                             size_t num);
+  void SetPinholeCalibNodesFromStackedDevice(const double* const data, size_t offset, size_t num);
 
   /**
-   * Read the current value for the PinholeCalib nodes into the stacked output
-   * host data.
+   * Read the current value for the PinholeCalib nodes into the stacked output host data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetPinholeCalibNodesToStackedHost(double* const data,
-                                         size_t offset,
-                                         size_t num);
+  void GetPinholeCalibNodesToStackedHost(double* const data, size_t offset, size_t num);
 
   /**
-   * Read the current value for the PinholeCalib nodes into the stacked output
-   * device data.
+   * Read the current value for the PinholeCalib nodes into the stacked output device data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetPinholeCalibNodesToStackedDevice(double* const data,
-                                           size_t offset,
-                                           size_t num);
+  void GetPinholeCalibNodesToStackedDevice(double* const data, size_t offset, size_t num);
 
   /**
    * Set the current number of active nodes of type PinholeCalib.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholeCalibNum(size_t num);
 
   /**
-   * Set the current value for the PinholeFocal nodes from the stacked host
-   * data.
+   * Set the current value for the PinholeFocal nodes from the stacked host data.
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetPinholeFocalNodesFromStackedHost(const double* const data,
-                                           size_t offset,
-                                           size_t num);
+  void SetPinholeFocalNodesFromStackedHost(const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current value for the PinholeFocal nodes from the stacked device
-   * data.
+   * Set the current value for the PinholeFocal nodes from the stacked device data.
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetPinholeFocalNodesFromStackedDevice(const double* const data,
-                                             size_t offset,
-                                             size_t num);
+  void SetPinholeFocalNodesFromStackedDevice(const double* const data, size_t offset, size_t num);
 
   /**
-   * Read the current value for the PinholeFocal nodes into the stacked output
-   * host data.
+   * Read the current value for the PinholeFocal nodes into the stacked output host data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetPinholeFocalNodesToStackedHost(double* const data,
-                                         size_t offset,
-                                         size_t num);
+  void GetPinholeFocalNodesToStackedHost(double* const data, size_t offset, size_t num);
 
   /**
-   * Read the current value for the PinholeFocal nodes into the stacked output
-   * device data.
+   * Read the current value for the PinholeFocal nodes into the stacked output device data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetPinholeFocalNodesToStackedDevice(double* const data,
-                                           size_t offset,
-                                           size_t num);
+  void GetPinholeFocalNodesToStackedDevice(double* const data, size_t offset, size_t num);
 
   /**
    * Set the current number of active nodes of type PinholeFocal.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholeFocalNum(size_t num);
 
@@ -309,95 +246,74 @@ class GraphSolver {
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetPinholePoseNodesFromStackedHost(const double* const data,
-                                          size_t offset,
-                                          size_t num);
+  void SetPinholePoseNodesFromStackedHost(const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current value for the PinholePose nodes from the stacked device
-   * data.
+   * Set the current value for the PinholePose nodes from the stacked device data.
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetPinholePoseNodesFromStackedDevice(const double* const data,
-                                            size_t offset,
-                                            size_t num);
+  void SetPinholePoseNodesFromStackedDevice(const double* const data, size_t offset, size_t num);
 
   /**
-   * Read the current value for the PinholePose nodes into the stacked output
-   * host data.
+   * Read the current value for the PinholePose nodes into the stacked output host data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetPinholePoseNodesToStackedHost(double* const data,
-                                        size_t offset,
-                                        size_t num);
+  void GetPinholePoseNodesToStackedHost(double* const data, size_t offset, size_t num);
 
   /**
-   * Read the current value for the PinholePose nodes into the stacked output
-   * device data.
+   * Read the current value for the PinholePose nodes into the stacked output device data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetPinholePoseNodesToStackedDevice(double* const data,
-                                          size_t offset,
-                                          size_t num);
+  void GetPinholePoseNodesToStackedDevice(double* const data, size_t offset, size_t num);
 
   /**
    * Set the current number of active nodes of type PinholePose.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholePoseNum(size_t num);
 
   /**
-   * Set the current value for the PinholePrincipalPoint nodes from the stacked
-   * host data.
+   * Set the current value for the PinholePrincipalPoint nodes from the stacked host data.
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetPinholePrincipalPointNodesFromStackedHost(const double* const data,
-                                                    size_t offset,
+  void SetPinholePrincipalPointNodesFromStackedHost(const double* const data, size_t offset,
                                                     size_t num);
 
   /**
-   * Set the current value for the PinholePrincipalPoint nodes from the stacked
-   * device data.
+   * Set the current value for the PinholePrincipalPoint nodes from the stacked device data.
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetPinholePrincipalPointNodesFromStackedDevice(const double* const data,
-                                                      size_t offset,
+  void SetPinholePrincipalPointNodesFromStackedDevice(const double* const data, size_t offset,
                                                       size_t num);
 
   /**
-   * Read the current value for the PinholePrincipalPoint nodes into the stacked
-   * output host data.
+   * Read the current value for the PinholePrincipalPoint nodes into the stacked output host data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetPinholePrincipalPointNodesToStackedHost(double* const data,
-                                                  size_t offset,
-                                                  size_t num);
+  void GetPinholePrincipalPointNodesToStackedHost(double* const data, size_t offset, size_t num);
 
   /**
-   * Read the current value for the PinholePrincipalPoint nodes into the stacked
-   * output device data.
+   * Read the current value for the PinholePrincipalPoint nodes into the stacked output device data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetPinholePrincipalPointNodesToStackedDevice(double* const data,
-                                                    size_t offset,
-                                                    size_t num);
+  void GetPinholePrincipalPointNodesToStackedDevice(double* const data, size_t offset, size_t num);
 
   /**
    * Set the current number of active nodes of type PinholePrincipalPoint.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholePrincipalPointNum(size_t num);
 
@@ -406,539 +322,460 @@ class GraphSolver {
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetPointNodesFromStackedHost(const double* const data,
-                                    size_t offset,
-                                    size_t num);
+  void SetPointNodesFromStackedHost(const double* const data, size_t offset, size_t num);
 
   /**
    * Set the current value for the Point nodes from the stacked device data.
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetPointNodesFromStackedDevice(const double* const data,
-                                      size_t offset,
-                                      size_t num);
+  void SetPointNodesFromStackedDevice(const double* const data, size_t offset, size_t num);
 
   /**
-   * Read the current value for the Point nodes into the stacked output host
-   * data.
+   * Read the current value for the Point nodes into the stacked output host data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetPointNodesToStackedHost(double* const data,
-                                  size_t offset,
-                                  size_t num);
+  void GetPointNodesToStackedHost(double* const data, size_t offset, size_t num);
 
   /**
-   * Read the current value for the Point nodes into the stacked output device
-   * data.
+   * Read the current value for the Point nodes into the stacked output device data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetPointNodesToStackedDevice(double* const data,
-                                    size_t offset,
-                                    size_t num);
+  void GetPointNodesToStackedDevice(double* const data, size_t offset, size_t num);
 
   /**
    * Set the current number of active nodes of type Point.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPointNum(size_t num);
 
   /**
-   * Set the current value for the SimpleRadialCalib nodes from the stacked host
-   * data.
+   * Set the current value for the SimpleRadialCalib nodes from the stacked host data.
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetSimpleRadialCalibNodesFromStackedHost(const double* const data,
-                                                size_t offset,
+  void SetSimpleRadialCalibNodesFromStackedHost(const double* const data, size_t offset,
                                                 size_t num);
 
   /**
-   * Set the current value for the SimpleRadialCalib nodes from the stacked
-   * device data.
+   * Set the current value for the SimpleRadialCalib nodes from the stacked device data.
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetSimpleRadialCalibNodesFromStackedDevice(const double* const data,
-                                                  size_t offset,
+  void SetSimpleRadialCalibNodesFromStackedDevice(const double* const data, size_t offset,
                                                   size_t num);
 
   /**
-   * Read the current value for the SimpleRadialCalib nodes into the stacked
-   * output host data.
+   * Read the current value for the SimpleRadialCalib nodes into the stacked output host data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetSimpleRadialCalibNodesToStackedHost(double* const data,
-                                              size_t offset,
-                                              size_t num);
+  void GetSimpleRadialCalibNodesToStackedHost(double* const data, size_t offset, size_t num);
 
   /**
-   * Read the current value for the SimpleRadialCalib nodes into the stacked
-   * output device data.
+   * Read the current value for the SimpleRadialCalib nodes into the stacked output device data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetSimpleRadialCalibNodesToStackedDevice(double* const data,
-                                                size_t offset,
-                                                size_t num);
+  void GetSimpleRadialCalibNodesToStackedDevice(double* const data, size_t offset, size_t num);
 
   /**
    * Set the current number of active nodes of type SimpleRadialCalib.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetSimpleRadialCalibNum(size_t num);
 
   /**
-   * Set the current value for the SimpleRadialFocalAndExtra nodes from the
-   * stacked host data.
+   * Set the current value for the SimpleRadialFocalAndExtra nodes from the stacked host data.
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetSimpleRadialFocalAndExtraNodesFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFocalAndExtraNodesFromStackedHost(const double* const data, size_t offset,
+                                                        size_t num);
 
   /**
-   * Set the current value for the SimpleRadialFocalAndExtra nodes from the
-   * stacked device data.
+   * Set the current value for the SimpleRadialFocalAndExtra nodes from the stacked device data.
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetSimpleRadialFocalAndExtraNodesFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFocalAndExtraNodesFromStackedDevice(const double* const data, size_t offset,
+                                                          size_t num);
 
   /**
-   * Read the current value for the SimpleRadialFocalAndExtra nodes into the
-   * stacked output host data.
+   * Read the current value for the SimpleRadialFocalAndExtra nodes into the stacked output host
+   * data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetSimpleRadialFocalAndExtraNodesToStackedHost(double* const data,
-                                                      size_t offset,
+  void GetSimpleRadialFocalAndExtraNodesToStackedHost(double* const data, size_t offset,
                                                       size_t num);
 
   /**
-   * Read the current value for the SimpleRadialFocalAndExtra nodes into the
-   * stacked output device data.
+   * Read the current value for the SimpleRadialFocalAndExtra nodes into the stacked output device
+   * data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetSimpleRadialFocalAndExtraNodesToStackedDevice(double* const data,
-                                                        size_t offset,
+  void GetSimpleRadialFocalAndExtraNodesToStackedDevice(double* const data, size_t offset,
                                                         size_t num);
 
   /**
    * Set the current number of active nodes of type SimpleRadialFocalAndExtra.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetSimpleRadialFocalAndExtraNum(size_t num);
 
   /**
-   * Set the current value for the SimpleRadialPose nodes from the stacked host
-   * data.
+   * Set the current value for the SimpleRadialPose nodes from the stacked host data.
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetSimpleRadialPoseNodesFromStackedHost(const double* const data,
-                                               size_t offset,
-                                               size_t num);
+  void SetSimpleRadialPoseNodesFromStackedHost(const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current value for the SimpleRadialPose nodes from the stacked
-   * device data.
+   * Set the current value for the SimpleRadialPose nodes from the stacked device data.
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetSimpleRadialPoseNodesFromStackedDevice(const double* const data,
-                                                 size_t offset,
+  void SetSimpleRadialPoseNodesFromStackedDevice(const double* const data, size_t offset,
                                                  size_t num);
 
   /**
-   * Read the current value for the SimpleRadialPose nodes into the stacked
-   * output host data.
+   * Read the current value for the SimpleRadialPose nodes into the stacked output host data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetSimpleRadialPoseNodesToStackedHost(double* const data,
-                                             size_t offset,
-                                             size_t num);
+  void GetSimpleRadialPoseNodesToStackedHost(double* const data, size_t offset, size_t num);
 
   /**
-   * Read the current value for the SimpleRadialPose nodes into the stacked
-   * output device data.
+   * Read the current value for the SimpleRadialPose nodes into the stacked output device data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetSimpleRadialPoseNodesToStackedDevice(double* const data,
-                                               size_t offset,
-                                               size_t num);
+  void GetSimpleRadialPoseNodesToStackedDevice(double* const data, size_t offset, size_t num);
 
   /**
    * Set the current number of active nodes of type SimpleRadialPose.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetSimpleRadialPoseNum(size_t num);
 
   /**
-   * Set the current value for the SimpleRadialPrincipalPoint nodes from the
-   * stacked host data.
+   * Set the current value for the SimpleRadialPrincipalPoint nodes from the stacked host data.
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetSimpleRadialPrincipalPointNodesFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialPrincipalPointNodesFromStackedHost(const double* const data, size_t offset,
+                                                         size_t num);
 
   /**
-   * Set the current value for the SimpleRadialPrincipalPoint nodes from the
-   * stacked device data.
+   * Set the current value for the SimpleRadialPrincipalPoint nodes from the stacked device data.
    *
    * The offset can be used to start writing at a specific index.
    */
-  void SetSimpleRadialPrincipalPointNodesFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialPrincipalPointNodesFromStackedDevice(const double* const data, size_t offset,
+                                                           size_t num);
 
   /**
-   * Read the current value for the SimpleRadialPrincipalPoint nodes into the
-   * stacked output host data.
+   * Read the current value for the SimpleRadialPrincipalPoint nodes into the stacked output host
+   * data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetSimpleRadialPrincipalPointNodesToStackedHost(double* const data,
-                                                       size_t offset,
+  void GetSimpleRadialPrincipalPointNodesToStackedHost(double* const data, size_t offset,
                                                        size_t num);
 
   /**
-   * Read the current value for the SimpleRadialPrincipalPoint nodes into the
-   * stacked output device data.
+   * Read the current value for the SimpleRadialPrincipalPoint nodes into the stacked output device
+   * data.
    *
    * The offset can be used to start reading from a specific index.
    */
-  void GetSimpleRadialPrincipalPointNodesToStackedDevice(double* const data,
-                                                         size_t offset,
+  void GetSimpleRadialPrincipalPointNodesToStackedDevice(double* const data, size_t offset,
                                                          size_t num);
 
   /**
    * Set the current number of active nodes of type SimpleRadialPrincipalPoint.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetSimpleRadialPrincipalPointNum(size_t num);
 
   /**
-   * Set the indices for the pose argument for the SimpleRadial factor from
-   * host.
+   * Set the indices for the pose argument for the SimpleRadial factor from host.
    */
-  void SetSimpleRadialPoseIndicesFromHost(const unsigned int* const indices,
-                                          size_t num);
+  void SetSimpleRadialPoseIndicesFromHost(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the pose argument for the SimpleRadial factor from
-   * device.
+   * Set the indices for the pose argument for the SimpleRadial factor from device.
    */
-  void SetSimpleRadialPoseIndicesFromDevice(const unsigned int* const indices,
-                                            size_t num);
+  void SetSimpleRadialPoseIndicesFromDevice(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the calib argument for the SimpleRadial factor from
-   * host.
+   * Set the indices for the calib argument for the SimpleRadial factor from host.
    */
-  void SetSimpleRadialCalibIndicesFromHost(const unsigned int* const indices,
-                                           size_t num);
+  void SetSimpleRadialCalibIndicesFromHost(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the calib argument for the SimpleRadial factor from
-   * device.
+   * Set the indices for the calib argument for the SimpleRadial factor from device.
    */
-  void SetSimpleRadialCalibIndicesFromDevice(const unsigned int* const indices,
-                                             size_t num);
+  void SetSimpleRadialCalibIndicesFromDevice(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the SimpleRadial factor from
-   * host.
+   * Set the indices for the point argument for the SimpleRadial factor from host.
    */
-  void SetSimpleRadialPointIndicesFromHost(const unsigned int* const indices,
-                                           size_t num);
+  void SetSimpleRadialPointIndicesFromHost(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the SimpleRadial factor from
-   * device.
+   * Set the indices for the point argument for the SimpleRadial factor from device.
    */
-  void SetSimpleRadialPointIndicesFromDevice(const unsigned int* const indices,
-                                             size_t num);
+  void SetSimpleRadialPointIndicesFromDevice(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts SimpleRadial factor from
-   * stacked host data.
+   * Set the values for the sensor_from_rig consts SimpleRadial factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialSensorFromRigDataFromStackedHost(const double* const data,
-                                                       size_t offset,
+  void SetSimpleRadialSensorFromRigDataFromStackedHost(const double* const data, size_t offset,
                                                        size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts SimpleRadial factor from
-   * stacked device data.
+   * Set the values for the sensor_from_rig consts SimpleRadial factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialSensorFromRigDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialSensorFromRigDataFromStackedDevice(const double* const data, size_t offset,
+                                                         size_t num);
 
   /**
-   * Set the values for the pixel consts SimpleRadial factor from stacked host
-   * data.
+   * Set the values for the pixel consts SimpleRadial factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialPixelDataFromStackedHost(const double* const data,
-                                               size_t offset,
-                                               size_t num);
+  void SetSimpleRadialPixelDataFromStackedHost(const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts SimpleRadial factor from stacked device
-   * data.
+   * Set the values for the pixel consts SimpleRadial factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialPixelDataFromStackedDevice(const double* const data,
-                                                 size_t offset,
+  void SetSimpleRadialPixelDataFromStackedDevice(const double* const data, size_t offset,
                                                  size_t num);
 
   /**
    * Set the current number of SimpleRadial factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetSimpleRadialNum(size_t num);
 
   /**
-   * Set the indices for the calib argument for the SimpleRadialFixedPose factor
-   * from host.
+   * Set the indices for the calib argument for the SimpleRadialFixedPose factor from host.
    */
-  void SetSimpleRadialFixedPoseCalibIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetSimpleRadialFixedPoseCalibIndicesFromHost(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the calib argument for the SimpleRadialFixedPose factor
-   * from device.
+   * Set the indices for the calib argument for the SimpleRadialFixedPose factor from device.
    */
-  void SetSimpleRadialFixedPoseCalibIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetSimpleRadialFixedPoseCalibIndicesFromDevice(const unsigned int* const indices,
+                                                      size_t num);
 
   /**
-   * Set the indices for the point argument for the SimpleRadialFixedPose factor
-   * from host.
+   * Set the indices for the point argument for the SimpleRadialFixedPose factor from host.
    */
-  void SetSimpleRadialFixedPosePointIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetSimpleRadialFixedPosePointIndicesFromHost(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the SimpleRadialFixedPose factor
-   * from device.
+   * Set the indices for the point argument for the SimpleRadialFixedPose factor from device.
    */
-  void SetSimpleRadialFixedPosePointIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetSimpleRadialFixedPosePointIndicesFromDevice(const unsigned int* const indices,
+                                                      size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts SimpleRadialFixedPose factor
-   * from stacked host data.
+   * Set the values for the sensor_from_rig consts SimpleRadialFixedPose factor from stacked host
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPoseSensorFromRigDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPoseSensorFromRigDataFromStackedHost(const double* const data,
+                                                                size_t offset, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts SimpleRadialFixedPose factor
-   * from stacked device data.
+   * Set the values for the sensor_from_rig consts SimpleRadialFixedPose factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPoseSensorFromRigDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPoseSensorFromRigDataFromStackedDevice(const double* const data,
+                                                                  size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts SimpleRadialFixedPose factor from
-   * stacked host data.
+   * Set the values for the pixel consts SimpleRadialFixedPose factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPosePixelDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPosePixelDataFromStackedHost(const double* const data, size_t offset,
+                                                        size_t num);
 
   /**
-   * Set the values for the pixel consts SimpleRadialFixedPose factor from
-   * stacked device data.
+   * Set the values for the pixel consts SimpleRadialFixedPose factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPosePixelDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPosePixelDataFromStackedDevice(const double* const data, size_t offset,
+                                                          size_t num);
 
   /**
-   * Set the values for the pose consts SimpleRadialFixedPose factor from
-   * stacked host data.
+   * Set the values for the pose consts SimpleRadialFixedPose factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPosePoseDataFromStackedHost(const double* const data,
-                                                       size_t offset,
+  void SetSimpleRadialFixedPosePoseDataFromStackedHost(const double* const data, size_t offset,
                                                        size_t num);
 
   /**
-   * Set the values for the pose consts SimpleRadialFixedPose factor from
-   * stacked device data.
+   * Set the values for the pose consts SimpleRadialFixedPose factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPosePoseDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPosePoseDataFromStackedDevice(const double* const data, size_t offset,
+                                                         size_t num);
 
   /**
    * Set the current number of SimpleRadialFixedPose factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetSimpleRadialFixedPoseNum(size_t num);
 
   /**
-   * Set the indices for the pose argument for the SimpleRadialFixedPoint factor
-   * from host.
+   * Set the indices for the pose argument for the SimpleRadialFixedPoint factor from host.
    */
-  void SetSimpleRadialFixedPointPoseIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetSimpleRadialFixedPointPoseIndicesFromHost(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the pose argument for the SimpleRadialFixedPoint factor
-   * from device.
+   * Set the indices for the pose argument for the SimpleRadialFixedPoint factor from device.
    */
-  void SetSimpleRadialFixedPointPoseIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetSimpleRadialFixedPointPoseIndicesFromDevice(const unsigned int* const indices,
+                                                      size_t num);
 
   /**
-   * Set the indices for the calib argument for the SimpleRadialFixedPoint
-   * factor from host.
+   * Set the indices for the calib argument for the SimpleRadialFixedPoint factor from host.
    */
-  void SetSimpleRadialFixedPointCalibIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetSimpleRadialFixedPointCalibIndicesFromHost(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the calib argument for the SimpleRadialFixedPoint
-   * factor from device.
+   * Set the indices for the calib argument for the SimpleRadialFixedPoint factor from device.
    */
-  void SetSimpleRadialFixedPointCalibIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetSimpleRadialFixedPointCalibIndicesFromDevice(const unsigned int* const indices,
+                                                       size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts SimpleRadialFixedPoint factor
-   * from stacked host data.
+   * Set the values for the sensor_from_rig consts SimpleRadialFixedPoint factor from stacked host
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPointSensorFromRigDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPointSensorFromRigDataFromStackedHost(const double* const data,
+                                                                 size_t offset, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts SimpleRadialFixedPoint factor
-   * from stacked device data.
+   * Set the values for the sensor_from_rig consts SimpleRadialFixedPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPointSensorFromRigDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPointSensorFromRigDataFromStackedDevice(const double* const data,
+                                                                   size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts SimpleRadialFixedPoint factor from
-   * stacked host data.
+   * Set the values for the pixel consts SimpleRadialFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPointPixelDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPointPixelDataFromStackedHost(const double* const data, size_t offset,
+                                                         size_t num);
 
   /**
-   * Set the values for the pixel consts SimpleRadialFixedPoint factor from
-   * stacked device data.
+   * Set the values for the pixel consts SimpleRadialFixedPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPointPixelDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPointPixelDataFromStackedDevice(const double* const data, size_t offset,
+                                                           size_t num);
 
   /**
-   * Set the values for the point consts SimpleRadialFixedPoint factor from
-   * stacked host data.
+   * Set the values for the point consts SimpleRadialFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPointPointDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPointPointDataFromStackedHost(const double* const data, size_t offset,
+                                                         size_t num);
 
   /**
-   * Set the values for the point consts SimpleRadialFixedPoint factor from
-   * stacked device data.
+   * Set the values for the point consts SimpleRadialFixedPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPointPointDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPointPointDataFromStackedDevice(const double* const data, size_t offset,
+                                                           size_t num);
 
   /**
    * Set the current number of SimpleRadialFixedPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetSimpleRadialFixedPointNum(size_t num);
 
   /**
-   * Set the indices for the calib argument for the
-   * SimpleRadialFixedPoseFixedPoint factor from host.
+   * Set the indices for the calib argument for the SimpleRadialFixedPoseFixedPoint factor from
+   * host.
    */
-  void SetSimpleRadialFixedPoseFixedPointCalibIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetSimpleRadialFixedPoseFixedPointCalibIndicesFromHost(const unsigned int* const indices,
+                                                              size_t num);
 
   /**
-   * Set the indices for the calib argument for the
-   * SimpleRadialFixedPoseFixedPoint factor from device.
+   * Set the indices for the calib argument for the SimpleRadialFixedPoseFixedPoint factor from
+   * device.
    */
-  void SetSimpleRadialFixedPoseFixedPointCalibIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetSimpleRadialFixedPoseFixedPointCalibIndicesFromDevice(const unsigned int* const indices,
+                                                                size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * SimpleRadialFixedPoseFixedPoint factor from stacked host data.
+   * Set the values for the sensor_from_rig consts SimpleRadialFixedPoseFixedPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPoseFixedPointSensorFromRigDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPoseFixedPointSensorFromRigDataFromStackedHost(const double* const data,
+                                                                          size_t offset,
+                                                                          size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * SimpleRadialFixedPoseFixedPoint factor from stacked device data.
+   * Set the values for the sensor_from_rig consts SimpleRadialFixedPoseFixedPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -946,122 +783,112 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts SimpleRadialFixedPoseFixedPoint factor
-   * from stacked host data.
+   * Set the values for the pixel consts SimpleRadialFixedPoseFixedPoint factor from stacked host
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPoseFixedPointPixelDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPoseFixedPointPixelDataFromStackedHost(const double* const data,
+                                                                  size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts SimpleRadialFixedPoseFixedPoint factor
-   * from stacked device data.
+   * Set the values for the pixel consts SimpleRadialFixedPoseFixedPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPoseFixedPointPixelDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPoseFixedPointPixelDataFromStackedDevice(const double* const data,
+                                                                    size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts SimpleRadialFixedPoseFixedPoint factor
-   * from stacked host data.
+   * Set the values for the pose consts SimpleRadialFixedPoseFixedPoint factor from stacked host
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPoseFixedPointPoseDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPoseFixedPointPoseDataFromStackedHost(const double* const data,
+                                                                 size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts SimpleRadialFixedPoseFixedPoint factor
-   * from stacked device data.
+   * Set the values for the pose consts SimpleRadialFixedPoseFixedPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPoseFixedPointPoseDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPoseFixedPointPoseDataFromStackedDevice(const double* const data,
+                                                                   size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts SimpleRadialFixedPoseFixedPoint factor
-   * from stacked host data.
+   * Set the values for the point consts SimpleRadialFixedPoseFixedPoint factor from stacked host
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPoseFixedPointPointDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPoseFixedPointPointDataFromStackedHost(const double* const data,
+                                                                  size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts SimpleRadialFixedPoseFixedPoint factor
-   * from stacked device data.
+   * Set the values for the point consts SimpleRadialFixedPoseFixedPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialFixedPoseFixedPointPointDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialFixedPoseFixedPointPointDataFromStackedDevice(const double* const data,
+                                                                    size_t offset, size_t num);
 
   /**
    * Set the current number of SimpleRadialFixedPoseFixedPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetSimpleRadialFixedPoseFixedPointNum(size_t num);
 
   /**
    * Set the indices for the pose argument for the Pinhole factor from host.
    */
-  void SetPinholePoseIndicesFromHost(const unsigned int* const indices,
-                                     size_t num);
+  void SetPinholePoseIndicesFromHost(const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the pose argument for the Pinhole factor from device.
    */
-  void SetPinholePoseIndicesFromDevice(const unsigned int* const indices,
-                                       size_t num);
+  void SetPinholePoseIndicesFromDevice(const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the calib argument for the Pinhole factor from host.
    */
-  void SetPinholeCalibIndicesFromHost(const unsigned int* const indices,
-                                      size_t num);
+  void SetPinholeCalibIndicesFromHost(const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the calib argument for the Pinhole factor from device.
    */
-  void SetPinholeCalibIndicesFromDevice(const unsigned int* const indices,
-                                        size_t num);
+  void SetPinholeCalibIndicesFromDevice(const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the point argument for the Pinhole factor from host.
    */
-  void SetPinholePointIndicesFromHost(const unsigned int* const indices,
-                                      size_t num);
+  void SetPinholePointIndicesFromHost(const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the point argument for the Pinhole factor from device.
    */
-  void SetPinholePointIndicesFromDevice(const unsigned int* const indices,
-                                        size_t num);
+  void SetPinholePointIndicesFromDevice(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts Pinhole factor from stacked
-   * host data.
+   * Set the values for the sensor_from_rig consts Pinhole factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSensorFromRigDataFromStackedHost(const double* const data,
-                                                  size_t offset,
+  void SetPinholeSensorFromRigDataFromStackedHost(const double* const data, size_t offset,
                                                   size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts Pinhole factor from stacked
-   * device data.
+   * Set the values for the sensor_from_rig consts Pinhole factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSensorFromRigDataFromStackedDevice(const double* const data,
-                                                    size_t offset,
+  void SetPinholeSensorFromRigDataFromStackedDevice(const double* const data, size_t offset,
                                                     size_t num);
 
   /**
@@ -1069,359 +896,311 @@ class GraphSolver {
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholePixelDataFromStackedHost(const double* const data,
-                                          size_t offset,
-                                          size_t num);
+  void SetPinholePixelDataFromStackedHost(const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts Pinhole factor from stacked device
-   * data.
+   * Set the values for the pixel consts Pinhole factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholePixelDataFromStackedDevice(const double* const data,
-                                            size_t offset,
-                                            size_t num);
+  void SetPinholePixelDataFromStackedDevice(const double* const data, size_t offset, size_t num);
 
   /**
    * Set the current number of Pinhole factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholeNum(size_t num);
 
   /**
-   * Set the indices for the calib argument for the PinholeFixedPose factor from
-   * host.
+   * Set the indices for the calib argument for the PinholeFixedPose factor from host.
    */
-  void SetPinholeFixedPoseCalibIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeFixedPoseCalibIndicesFromHost(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the calib argument for the PinholeFixedPose factor from
-   * device.
+   * Set the indices for the calib argument for the PinholeFixedPose factor from device.
    */
-  void SetPinholeFixedPoseCalibIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeFixedPoseCalibIndicesFromDevice(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the PinholeFixedPose factor from
-   * host.
+   * Set the indices for the point argument for the PinholeFixedPose factor from host.
    */
-  void SetPinholeFixedPosePointIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeFixedPosePointIndicesFromHost(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the PinholeFixedPose factor from
-   * device.
+   * Set the indices for the point argument for the PinholeFixedPose factor from device.
    */
-  void SetPinholeFixedPosePointIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeFixedPosePointIndicesFromDevice(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts PinholeFixedPose factor from
-   * stacked host data.
+   * Set the values for the sensor_from_rig consts PinholeFixedPose factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPoseSensorFromRigDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeFixedPoseSensorFromRigDataFromStackedHost(const double* const data, size_t offset,
+                                                           size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts PinholeFixedPose factor from
-   * stacked device data.
+   * Set the values for the sensor_from_rig consts PinholeFixedPose factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPoseSensorFromRigDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeFixedPoseSensorFromRigDataFromStackedDevice(const double* const data,
+                                                             size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts PinholeFixedPose factor from stacked
-   * host data.
+   * Set the values for the pixel consts PinholeFixedPose factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPosePixelDataFromStackedHost(const double* const data,
-                                                   size_t offset,
+  void SetPinholeFixedPosePixelDataFromStackedHost(const double* const data, size_t offset,
                                                    size_t num);
 
   /**
-   * Set the values for the pixel consts PinholeFixedPose factor from stacked
-   * device data.
+   * Set the values for the pixel consts PinholeFixedPose factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPosePixelDataFromStackedDevice(const double* const data,
-                                                     size_t offset,
+  void SetPinholeFixedPosePixelDataFromStackedDevice(const double* const data, size_t offset,
                                                      size_t num);
 
   /**
-   * Set the values for the pose consts PinholeFixedPose factor from stacked
-   * host data.
+   * Set the values for the pose consts PinholeFixedPose factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPosePoseDataFromStackedHost(const double* const data,
-                                                  size_t offset,
+  void SetPinholeFixedPosePoseDataFromStackedHost(const double* const data, size_t offset,
                                                   size_t num);
 
   /**
-   * Set the values for the pose consts PinholeFixedPose factor from stacked
-   * device data.
+   * Set the values for the pose consts PinholeFixedPose factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPosePoseDataFromStackedDevice(const double* const data,
-                                                    size_t offset,
+  void SetPinholeFixedPosePoseDataFromStackedDevice(const double* const data, size_t offset,
                                                     size_t num);
 
   /**
    * Set the current number of PinholeFixedPose factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholeFixedPoseNum(size_t num);
 
   /**
-   * Set the indices for the pose argument for the PinholeFixedPoint factor from
-   * host.
+   * Set the indices for the pose argument for the PinholeFixedPoint factor from host.
    */
-  void SetPinholeFixedPointPoseIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeFixedPointPoseIndicesFromHost(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the pose argument for the PinholeFixedPoint factor from
-   * device.
+   * Set the indices for the pose argument for the PinholeFixedPoint factor from device.
    */
-  void SetPinholeFixedPointPoseIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeFixedPointPoseIndicesFromDevice(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the calib argument for the PinholeFixedPoint factor
-   * from host.
+   * Set the indices for the calib argument for the PinholeFixedPoint factor from host.
    */
-  void SetPinholeFixedPointCalibIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeFixedPointCalibIndicesFromHost(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the calib argument for the PinholeFixedPoint factor
-   * from device.
+   * Set the indices for the calib argument for the PinholeFixedPoint factor from device.
    */
-  void SetPinholeFixedPointCalibIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeFixedPointCalibIndicesFromDevice(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts PinholeFixedPoint factor from
-   * stacked host data.
+   * Set the values for the sensor_from_rig consts PinholeFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPointSensorFromRigDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeFixedPointSensorFromRigDataFromStackedHost(const double* const data, size_t offset,
+                                                            size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts PinholeFixedPoint factor from
-   * stacked device data.
+   * Set the values for the sensor_from_rig consts PinholeFixedPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPointSensorFromRigDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeFixedPointSensorFromRigDataFromStackedDevice(const double* const data,
+                                                              size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts PinholeFixedPoint factor from stacked
-   * host data.
+   * Set the values for the pixel consts PinholeFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPointPixelDataFromStackedHost(const double* const data,
-                                                    size_t offset,
+  void SetPinholeFixedPointPixelDataFromStackedHost(const double* const data, size_t offset,
                                                     size_t num);
 
   /**
-   * Set the values for the pixel consts PinholeFixedPoint factor from stacked
-   * device data.
+   * Set the values for the pixel consts PinholeFixedPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPointPixelDataFromStackedDevice(const double* const data,
-                                                      size_t offset,
+  void SetPinholeFixedPointPixelDataFromStackedDevice(const double* const data, size_t offset,
                                                       size_t num);
 
   /**
-   * Set the values for the point consts PinholeFixedPoint factor from stacked
-   * host data.
+   * Set the values for the point consts PinholeFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPointPointDataFromStackedHost(const double* const data,
-                                                    size_t offset,
+  void SetPinholeFixedPointPointDataFromStackedHost(const double* const data, size_t offset,
                                                     size_t num);
 
   /**
-   * Set the values for the point consts PinholeFixedPoint factor from stacked
-   * device data.
+   * Set the values for the point consts PinholeFixedPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPointPointDataFromStackedDevice(const double* const data,
-                                                      size_t offset,
+  void SetPinholeFixedPointPointDataFromStackedDevice(const double* const data, size_t offset,
                                                       size_t num);
 
   /**
    * Set the current number of PinholeFixedPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholeFixedPointNum(size_t num);
 
   /**
-   * Set the indices for the calib argument for the PinholeFixedPoseFixedPoint
-   * factor from host.
+   * Set the indices for the calib argument for the PinholeFixedPoseFixedPoint factor from host.
    */
-  void SetPinholeFixedPoseFixedPointCalibIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeFixedPoseFixedPointCalibIndicesFromHost(const unsigned int* const indices,
+                                                         size_t num);
 
   /**
-   * Set the indices for the calib argument for the PinholeFixedPoseFixedPoint
-   * factor from device.
+   * Set the indices for the calib argument for the PinholeFixedPoseFixedPoint factor from device.
    */
-  void SetPinholeFixedPoseFixedPointCalibIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeFixedPoseFixedPointCalibIndicesFromDevice(const unsigned int* const indices,
+                                                           size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts PinholeFixedPoseFixedPoint
-   * factor from stacked host data.
+   * Set the values for the sensor_from_rig consts PinholeFixedPoseFixedPoint factor from stacked
+   * host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPoseFixedPointSensorFromRigDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeFixedPoseFixedPointSensorFromRigDataFromStackedHost(const double* const data,
+                                                                     size_t offset, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts PinholeFixedPoseFixedPoint
-   * factor from stacked device data.
+   * Set the values for the sensor_from_rig consts PinholeFixedPoseFixedPoint factor from stacked
+   * device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPoseFixedPointSensorFromRigDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeFixedPoseFixedPointSensorFromRigDataFromStackedDevice(const double* const data,
+                                                                       size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts PinholeFixedPoseFixedPoint factor from
-   * stacked host data.
+   * Set the values for the pixel consts PinholeFixedPoseFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPoseFixedPointPixelDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeFixedPoseFixedPointPixelDataFromStackedHost(const double* const data,
+                                                             size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts PinholeFixedPoseFixedPoint factor from
-   * stacked device data.
+   * Set the values for the pixel consts PinholeFixedPoseFixedPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPoseFixedPointPixelDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeFixedPoseFixedPointPixelDataFromStackedDevice(const double* const data,
+                                                               size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts PinholeFixedPoseFixedPoint factor from
-   * stacked host data.
+   * Set the values for the pose consts PinholeFixedPoseFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPoseFixedPointPoseDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeFixedPoseFixedPointPoseDataFromStackedHost(const double* const data, size_t offset,
+                                                            size_t num);
 
   /**
-   * Set the values for the pose consts PinholeFixedPoseFixedPoint factor from
-   * stacked device data.
+   * Set the values for the pose consts PinholeFixedPoseFixedPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPoseFixedPointPoseDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeFixedPoseFixedPointPoseDataFromStackedDevice(const double* const data,
+                                                              size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts PinholeFixedPoseFixedPoint factor from
-   * stacked host data.
+   * Set the values for the point consts PinholeFixedPoseFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPoseFixedPointPointDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeFixedPoseFixedPointPointDataFromStackedHost(const double* const data,
+                                                             size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts PinholeFixedPoseFixedPoint factor from
-   * stacked device data.
+   * Set the values for the point consts PinholeFixedPoseFixedPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeFixedPoseFixedPointPointDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeFixedPoseFixedPointPointDataFromStackedDevice(const double* const data,
+                                                               size_t offset, size_t num);
 
   /**
    * Set the current number of PinholeFixedPoseFixedPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholeFixedPoseFixedPointNum(size_t num);
 
   /**
-   * Set the indices for the pose argument for the
-   * SimpleRadialSplitFixedFocalAndExtra factor from host.
+   * Set the indices for the pose argument for the SimpleRadialSplitFixedFocalAndExtra factor from
+   * host.
    */
-  void SetSimpleRadialSplitFixedFocalAndExtraPoseIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetSimpleRadialSplitFixedFocalAndExtraPoseIndicesFromHost(const unsigned int* const indices,
+                                                                 size_t num);
 
   /**
-   * Set the indices for the pose argument for the
-   * SimpleRadialSplitFixedFocalAndExtra factor from device.
+   * Set the indices for the pose argument for the SimpleRadialSplitFixedFocalAndExtra factor from
+   * device.
    */
   void SetSimpleRadialSplitFixedFocalAndExtraPoseIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the principal_point argument for the
-   * SimpleRadialSplitFixedFocalAndExtra factor from host.
+   * Set the indices for the principal_point argument for the SimpleRadialSplitFixedFocalAndExtra
+   * factor from host.
    */
   void SetSimpleRadialSplitFixedFocalAndExtraPrincipalPointIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the principal_point argument for the
-   * SimpleRadialSplitFixedFocalAndExtra factor from device.
+   * Set the indices for the principal_point argument for the SimpleRadialSplitFixedFocalAndExtra
+   * factor from device.
    */
   void SetSimpleRadialSplitFixedFocalAndExtraPrincipalPointIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the
-   * SimpleRadialSplitFixedFocalAndExtra factor from host.
+   * Set the indices for the point argument for the SimpleRadialSplitFixedFocalAndExtra factor from
+   * host.
    */
-  void SetSimpleRadialSplitFixedFocalAndExtraPointIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetSimpleRadialSplitFixedFocalAndExtraPointIndicesFromHost(const unsigned int* const indices,
+                                                                  size_t num);
 
   /**
-   * Set the indices for the point argument for the
-   * SimpleRadialSplitFixedFocalAndExtra factor from device.
+   * Set the indices for the point argument for the SimpleRadialSplitFixedFocalAndExtra factor from
+   * device.
    */
   void SetSimpleRadialSplitFixedFocalAndExtraPointIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedFocalAndExtra factor from stacked host data.
+   * Set the values for the sensor_from_rig consts SimpleRadialSplitFixedFocalAndExtra factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -1429,8 +1208,8 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedFocalAndExtra factor from stacked device data.
+   * Set the values for the sensor_from_rig consts SimpleRadialSplitFixedFocalAndExtra factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -1438,26 +1217,26 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts SimpleRadialSplitFixedFocalAndExtra
-   * factor from stacked host data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedFocalAndExtra factor from stacked
+   * host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialSplitFixedFocalAndExtraPixelDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialSplitFixedFocalAndExtraPixelDataFromStackedHost(const double* const data,
+                                                                      size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts SimpleRadialSplitFixedFocalAndExtra
-   * factor from stacked device data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedFocalAndExtra factor from stacked
+   * device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialSplitFixedFocalAndExtraPixelDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialSplitFixedFocalAndExtraPixelDataFromStackedDevice(const double* const data,
+                                                                        size_t offset, size_t num);
 
   /**
-   * Set the values for the focal_and_extra consts
-   * SimpleRadialSplitFixedFocalAndExtra factor from stacked host data.
+   * Set the values for the focal_and_extra consts SimpleRadialSplitFixedFocalAndExtra factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -1465,8 +1244,8 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the focal_and_extra consts
-   * SimpleRadialSplitFixedFocalAndExtra factor from stacked device data.
+   * Set the values for the focal_and_extra consts SimpleRadialSplitFixedFocalAndExtra factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -1476,57 +1255,57 @@ class GraphSolver {
   /**
    * Set the current number of SimpleRadialSplitFixedFocalAndExtra factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetSimpleRadialSplitFixedFocalAndExtraNum(size_t num);
 
   /**
-   * Set the indices for the pose argument for the
-   * SimpleRadialSplitFixedPrincipalPoint factor from host.
+   * Set the indices for the pose argument for the SimpleRadialSplitFixedPrincipalPoint factor from
+   * host.
    */
-  void SetSimpleRadialSplitFixedPrincipalPointPoseIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetSimpleRadialSplitFixedPrincipalPointPoseIndicesFromHost(const unsigned int* const indices,
+                                                                  size_t num);
 
   /**
-   * Set the indices for the pose argument for the
-   * SimpleRadialSplitFixedPrincipalPoint factor from device.
+   * Set the indices for the pose argument for the SimpleRadialSplitFixedPrincipalPoint factor from
+   * device.
    */
   void SetSimpleRadialSplitFixedPrincipalPointPoseIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the focal_and_extra argument for the
-   * SimpleRadialSplitFixedPrincipalPoint factor from host.
+   * Set the indices for the focal_and_extra argument for the SimpleRadialSplitFixedPrincipalPoint
+   * factor from host.
    */
   void SetSimpleRadialSplitFixedPrincipalPointFocalAndExtraIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the focal_and_extra argument for the
-   * SimpleRadialSplitFixedPrincipalPoint factor from device.
+   * Set the indices for the focal_and_extra argument for the SimpleRadialSplitFixedPrincipalPoint
+   * factor from device.
    */
   void SetSimpleRadialSplitFixedPrincipalPointFocalAndExtraIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the
-   * SimpleRadialSplitFixedPrincipalPoint factor from host.
+   * Set the indices for the point argument for the SimpleRadialSplitFixedPrincipalPoint factor from
+   * host.
    */
   void SetSimpleRadialSplitFixedPrincipalPointPointIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the
-   * SimpleRadialSplitFixedPrincipalPoint factor from device.
+   * Set the indices for the point argument for the SimpleRadialSplitFixedPrincipalPoint factor from
+   * device.
    */
   void SetSimpleRadialSplitFixedPrincipalPointPointIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedPrincipalPoint factor from stacked host data.
+   * Set the values for the sensor_from_rig consts SimpleRadialSplitFixedPrincipalPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -1534,36 +1313,35 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedPrincipalPoint factor from stacked device data.
+   * Set the values for the sensor_from_rig consts SimpleRadialSplitFixedPrincipalPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPrincipalPointSensorFromRigDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPrincipalPointSensorFromRigDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts SimpleRadialSplitFixedPrincipalPoint
-   * factor from stacked host data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedPrincipalPoint factor from stacked
+   * host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialSplitFixedPrincipalPointPixelDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialSplitFixedPrincipalPointPixelDataFromStackedHost(const double* const data,
+                                                                       size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts SimpleRadialSplitFixedPrincipalPoint
-   * factor from stacked device data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedPrincipalPoint factor from stacked
+   * device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetSimpleRadialSplitFixedPrincipalPointPixelDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetSimpleRadialSplitFixedPrincipalPointPixelDataFromStackedDevice(const double* const data,
+                                                                         size_t offset, size_t num);
 
   /**
-   * Set the values for the principal_point consts
-   * SimpleRadialSplitFixedPrincipalPoint factor from stacked host data.
+   * Set the values for the principal_point consts SimpleRadialSplitFixedPrincipalPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -1571,21 +1349,20 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the principal_point consts
-   * SimpleRadialSplitFixedPrincipalPoint factor from stacked device data.
+   * Set the values for the principal_point consts SimpleRadialSplitFixedPrincipalPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPrincipalPointPrincipalPointDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPrincipalPointPrincipalPointDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the current number of SimpleRadialSplitFixedPrincipalPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetSimpleRadialSplitFixedPrincipalPointNum(size_t num);
 
@@ -1593,56 +1370,51 @@ class GraphSolver {
    * Set the indices for the principal_point argument for the
    * SimpleRadialSplitFixedPoseFixedFocalAndExtra factor from host.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraPrincipalPointIndicesFromHost(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraPrincipalPointIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the principal_point argument for the
    * SimpleRadialSplitFixedPoseFixedFocalAndExtra factor from device.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraPrincipalPointIndicesFromDevice(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraPrincipalPointIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtra factor from host.
+   * Set the indices for the point argument for the SimpleRadialSplitFixedPoseFixedFocalAndExtra
+   * factor from host.
    */
   void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraPointIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtra factor from device.
+   * Set the indices for the point argument for the SimpleRadialSplitFixedPoseFixedFocalAndExtra
+   * factor from device.
    */
   void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraPointIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtra factor from stacked host data.
+   * Set the values for the sensor_from_rig consts SimpleRadialSplitFixedPoseFixedFocalAndExtra
+   * factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraSensorFromRigDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraSensorFromRigDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtra factor from stacked device
-   * data.
+   * Set the values for the sensor_from_rig consts SimpleRadialSplitFixedPoseFixedFocalAndExtra
+   * factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraSensorFromRigDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraSensorFromRigDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtra factor from stacked host data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedPoseFixedFocalAndExtra factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -1650,19 +1422,17 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtra factor from stacked device
-   * data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedPoseFixedFocalAndExtra factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraPixelDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraPixelDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtra factor from stacked host data.
+   * Set the values for the pose consts SimpleRadialSplitFixedPoseFixedFocalAndExtra factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -1670,9 +1440,8 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtra factor from stacked device
-   * data.
+   * Set the values for the pose consts SimpleRadialSplitFixedPoseFixedFocalAndExtra factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -1680,33 +1449,29 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the focal_and_extra consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtra factor from stacked host data.
+   * Set the values for the focal_and_extra consts SimpleRadialSplitFixedPoseFixedFocalAndExtra
+   * factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFocalAndExtraDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFocalAndExtraDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the focal_and_extra consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtra factor from stacked device
-   * data.
+   * Set the values for the focal_and_extra consts SimpleRadialSplitFixedPoseFixedFocalAndExtra
+   * factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFocalAndExtraDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFocalAndExtraDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current number of SimpleRadialSplitFixedPoseFixedFocalAndExtra
-   * factors.
+   * Set the current number of SimpleRadialSplitFixedPoseFixedFocalAndExtra factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraNum(size_t num);
 
@@ -1714,58 +1479,51 @@ class GraphSolver {
    * Set the indices for the focal_and_extra argument for the
    * SimpleRadialSplitFixedPoseFixedPrincipalPoint factor from host.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointFocalAndExtraIndicesFromHost(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointFocalAndExtraIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the focal_and_extra argument for the
    * SimpleRadialSplitFixedPoseFixedPrincipalPoint factor from device.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointFocalAndExtraIndicesFromDevice(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointFocalAndExtraIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the
-   * SimpleRadialSplitFixedPoseFixedPrincipalPoint factor from host.
+   * Set the indices for the point argument for the SimpleRadialSplitFixedPoseFixedPrincipalPoint
+   * factor from host.
    */
   void SetSimpleRadialSplitFixedPoseFixedPrincipalPointPointIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the
-   * SimpleRadialSplitFixedPoseFixedPrincipalPoint factor from device.
+   * Set the indices for the point argument for the SimpleRadialSplitFixedPoseFixedPrincipalPoint
+   * factor from device.
    */
   void SetSimpleRadialSplitFixedPoseFixedPrincipalPointPointIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPoint factor from stacked host
-   * data.
+   * Set the values for the sensor_from_rig consts SimpleRadialSplitFixedPoseFixedPrincipalPoint
+   * factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointSensorFromRigDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointSensorFromRigDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPoint factor from stacked device
-   * data.
+   * Set the values for the sensor_from_rig consts SimpleRadialSplitFixedPoseFixedPrincipalPoint
+   * factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointSensorFromRigDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointSensorFromRigDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPoint factor from stacked host
-   * data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedPoseFixedPrincipalPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -1773,20 +1531,17 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPoint factor from stacked device
-   * data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedPoseFixedPrincipalPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointPixelDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointPixelDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPoint factor from stacked host
-   * data.
+   * Set the values for the pose consts SimpleRadialSplitFixedPoseFixedPrincipalPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -1794,45 +1549,38 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPoint factor from stacked device
-   * data.
+   * Set the values for the pose consts SimpleRadialSplitFixedPoseFixedPrincipalPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointPoseDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointPoseDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the principal_point consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPoint factor from stacked host
-   * data.
+   * Set the values for the principal_point consts SimpleRadialSplitFixedPoseFixedPrincipalPoint
+   * factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointPrincipalPointDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointPrincipalPointDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the principal_point consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPoint factor from stacked device
-   * data.
+   * Set the values for the principal_point consts SimpleRadialSplitFixedPoseFixedPrincipalPoint
+   * factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointPrincipalPointDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointPrincipalPointDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current number of SimpleRadialSplitFixedPoseFixedPrincipalPoint
-   * factors.
+   * Set the current number of SimpleRadialSplitFixedPoseFixedPrincipalPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetSimpleRadialSplitFixedPoseFixedPrincipalPointNum(size_t num);
 
@@ -1840,142 +1588,121 @@ class GraphSolver {
    * Set the indices for the pose argument for the
    * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from host.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointPoseIndicesFromHost(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointPoseIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the pose argument for the
    * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from device.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointPoseIndicesFromDevice(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointPoseIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the point argument for the
    * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from host.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointPointIndicesFromHost(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointPointIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the point argument for the
    * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from device.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointPointIndicesFromDevice(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointPointIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from stacked
-   * host data.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointSensorFromRigDataFromStackedHost(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointSensorFromRigDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from stacked
-   * device data.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointSensorFromRigDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointSensorFromRigDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from stacked
-   * host data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint
+   * factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointPixelDataFromStackedHost(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointPixelDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from stacked
-   * device data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint
+   * factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointPixelDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointPixelDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the focal_and_extra consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from stacked
-   * host data.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFocalAndExtraDataFromStackedHost(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFocalAndExtraDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the focal_and_extra consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from stacked
-   * device data.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFocalAndExtraDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFocalAndExtraDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the principal_point consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from stacked
-   * host data.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointPrincipalPointDataFromStackedHost(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointPrincipalPointDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the principal_point consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from stacked
-   * device data.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointPrincipalPointDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointPrincipalPointDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current number of
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factors.
+   * Set the current number of SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointNum(size_t num);
 
   /**
-   * Set the indices for the pose argument for the
-   * SimpleRadialSplitFixedFocalAndExtraFixedPoint factor from host.
+   * Set the indices for the pose argument for the SimpleRadialSplitFixedFocalAndExtraFixedPoint
+   * factor from host.
    */
   void SetSimpleRadialSplitFixedFocalAndExtraFixedPointPoseIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the pose argument for the
-   * SimpleRadialSplitFixedFocalAndExtraFixedPoint factor from device.
+   * Set the indices for the pose argument for the SimpleRadialSplitFixedFocalAndExtraFixedPoint
+   * factor from device.
    */
   void SetSimpleRadialSplitFixedFocalAndExtraFixedPointPoseIndicesFromDevice(
       const unsigned int* const indices, size_t num);
@@ -1984,44 +1711,37 @@ class GraphSolver {
    * Set the indices for the principal_point argument for the
    * SimpleRadialSplitFixedFocalAndExtraFixedPoint factor from host.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPointPrincipalPointIndicesFromHost(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPointPrincipalPointIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the principal_point argument for the
    * SimpleRadialSplitFixedFocalAndExtraFixedPoint factor from device.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPointPrincipalPointIndicesFromDevice(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPointPrincipalPointIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPoint factor from stacked host
-   * data.
+   * Set the values for the sensor_from_rig consts SimpleRadialSplitFixedFocalAndExtraFixedPoint
+   * factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPointSensorFromRigDataFromStackedHost(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPointSensorFromRigDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPoint factor from stacked device
-   * data.
+   * Set the values for the sensor_from_rig consts SimpleRadialSplitFixedFocalAndExtraFixedPoint
+   * factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPointSensorFromRigDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPointSensorFromRigDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPoint factor from stacked host
-   * data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedFocalAndExtraFixedPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2029,42 +1749,35 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPoint factor from stacked device
-   * data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedFocalAndExtraFixedPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPointPixelDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPointPixelDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the focal_and_extra consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPoint factor from stacked host
-   * data.
+   * Set the values for the focal_and_extra consts SimpleRadialSplitFixedFocalAndExtraFixedPoint
+   * factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPointFocalAndExtraDataFromStackedHost(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPointFocalAndExtraDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the focal_and_extra consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPoint factor from stacked device
-   * data.
+   * Set the values for the focal_and_extra consts SimpleRadialSplitFixedFocalAndExtraFixedPoint
+   * factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPointFocalAndExtraDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPointFocalAndExtraDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPoint factor from stacked host
-   * data.
+   * Set the values for the point consts SimpleRadialSplitFixedFocalAndExtraFixedPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2072,36 +1785,33 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPoint factor from stacked device
-   * data.
+   * Set the values for the point consts SimpleRadialSplitFixedFocalAndExtraFixedPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPointPointDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPointPointDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current number of SimpleRadialSplitFixedFocalAndExtraFixedPoint
-   * factors.
+   * Set the current number of SimpleRadialSplitFixedFocalAndExtraFixedPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetSimpleRadialSplitFixedFocalAndExtraFixedPointNum(size_t num);
 
   /**
-   * Set the indices for the pose argument for the
-   * SimpleRadialSplitFixedPrincipalPointFixedPoint factor from host.
+   * Set the indices for the pose argument for the SimpleRadialSplitFixedPrincipalPointFixedPoint
+   * factor from host.
    */
   void SetSimpleRadialSplitFixedPrincipalPointFixedPointPoseIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the pose argument for the
-   * SimpleRadialSplitFixedPrincipalPointFixedPoint factor from device.
+   * Set the indices for the pose argument for the SimpleRadialSplitFixedPrincipalPointFixedPoint
+   * factor from device.
    */
   void SetSimpleRadialSplitFixedPrincipalPointFixedPointPoseIndicesFromDevice(
       const unsigned int* const indices, size_t num);
@@ -2110,138 +1820,114 @@ class GraphSolver {
    * Set the indices for the focal_and_extra argument for the
    * SimpleRadialSplitFixedPrincipalPointFixedPoint factor from host.
    */
-  void
-  SetSimpleRadialSplitFixedPrincipalPointFixedPointFocalAndExtraIndicesFromHost(
+  void SetSimpleRadialSplitFixedPrincipalPointFixedPointFocalAndExtraIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the focal_and_extra argument for the
    * SimpleRadialSplitFixedPrincipalPointFixedPoint factor from device.
    */
-  void
-  SetSimpleRadialSplitFixedPrincipalPointFixedPointFocalAndExtraIndicesFromDevice(
+  void SetSimpleRadialSplitFixedPrincipalPointFixedPointFocalAndExtraIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedPrincipalPointFixedPoint factor from stacked host
-   * data.
+   * Set the values for the sensor_from_rig consts SimpleRadialSplitFixedPrincipalPointFixedPoint
+   * factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPrincipalPointFixedPointSensorFromRigDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPrincipalPointFixedPointSensorFromRigDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedPrincipalPointFixedPoint factor from stacked device
-   * data.
+   * Set the values for the sensor_from_rig consts SimpleRadialSplitFixedPrincipalPointFixedPoint
+   * factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPrincipalPointFixedPointSensorFromRigDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPrincipalPointFixedPointSensorFromRigDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * SimpleRadialSplitFixedPrincipalPointFixedPoint factor from stacked host
-   * data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedPrincipalPointFixedPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPrincipalPointFixedPointPixelDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPrincipalPointFixedPointPixelDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * SimpleRadialSplitFixedPrincipalPointFixedPoint factor from stacked device
-   * data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedPrincipalPointFixedPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPrincipalPointFixedPointPixelDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPrincipalPointFixedPointPixelDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the principal_point consts
-   * SimpleRadialSplitFixedPrincipalPointFixedPoint factor from stacked host
-   * data.
+   * Set the values for the principal_point consts SimpleRadialSplitFixedPrincipalPointFixedPoint
+   * factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPrincipalPointFixedPointPrincipalPointDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPrincipalPointFixedPointPrincipalPointDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the principal_point consts
-   * SimpleRadialSplitFixedPrincipalPointFixedPoint factor from stacked device
-   * data.
+   * Set the values for the principal_point consts SimpleRadialSplitFixedPrincipalPointFixedPoint
+   * factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPrincipalPointFixedPointPrincipalPointDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPrincipalPointFixedPointPrincipalPointDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts
-   * SimpleRadialSplitFixedPrincipalPointFixedPoint factor from stacked host
-   * data.
+   * Set the values for the point consts SimpleRadialSplitFixedPrincipalPointFixedPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPrincipalPointFixedPointPointDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPrincipalPointFixedPointPointDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts
-   * SimpleRadialSplitFixedPrincipalPointFixedPoint factor from stacked device
-   * data.
+   * Set the values for the point consts SimpleRadialSplitFixedPrincipalPointFixedPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPrincipalPointFixedPointPointDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPrincipalPointFixedPointPointDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current number of SimpleRadialSplitFixedPrincipalPointFixedPoint
-   * factors.
+   * Set the current number of SimpleRadialSplitFixedPrincipalPointFixedPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetSimpleRadialSplitFixedPrincipalPointFixedPointNum(size_t num);
 
   /**
    * Set the indices for the point argument for the
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from
-   * host.
+   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from host.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPointPointIndicesFromHost(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPointPointIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the point argument for the
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from
-   * device.
+   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from device.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPointPointIndicesFromDevice(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPointPointIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from
-   * stacked host data.
+   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2251,8 +1937,8 @@ class GraphSolver {
 
   /**
    * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from
-   * stacked device data.
+   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2262,52 +1948,45 @@ class GraphSolver {
 
   /**
    * Set the values for the pixel consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from
-   * stacked host data.
+   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPointPixelDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPointPixelDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the pixel consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from
-   * stacked device data.
+   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPointPixelDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPointPixelDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the pose consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from
-   * stacked host data.
+   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPointPoseDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPointPoseDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the pose consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from
-   * stacked device data.
+   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPointPoseDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPointPoseDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the focal_and_extra consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from
-   * stacked host data.
+   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2317,8 +1996,8 @@ class GraphSolver {
 
   /**
    * Set the values for the focal_and_extra consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from
-   * stacked device data.
+   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2328,8 +2007,7 @@ class GraphSolver {
 
   /**
    * Set the values for the principal_point consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from
-   * stacked host data.
+   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2339,8 +2017,8 @@ class GraphSolver {
 
   /**
    * Set the values for the principal_point consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from
-   * stacked device data.
+   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2349,149 +2027,125 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current number of
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint factors.
+   * Set the current number of SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPoint
+   * factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
-  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPointNum(
-      size_t num);
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPrincipalPointNum(size_t num);
 
   /**
    * Set the indices for the principal_point argument for the
    * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factor from host.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointPrincipalPointIndicesFromHost(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointPrincipalPointIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the principal_point argument for the
    * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factor from device.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointPrincipalPointIndicesFromDevice(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointPrincipalPointIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factor from stacked
-   * host data.
+   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointSensorFromRigDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointSensorFromRigDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factor from stacked
-   * device data.
+   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointSensorFromRigDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointSensorFromRigDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factor from stacked
-   * host data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint
+   * factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointPixelDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointPixelDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factor from stacked
-   * device data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint
+   * factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointPixelDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointPixelDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factor from stacked
-   * host data.
+   * Set the values for the pose consts SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint
+   * factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointPoseDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointPoseDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factor from stacked
-   * device data.
+   * Set the values for the pose consts SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint
+   * factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointPoseDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointPoseDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the focal_and_extra consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factor from stacked
-   * host data.
+   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointFocalAndExtraDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointFocalAndExtraDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the focal_and_extra consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factor from stacked
-   * device data.
+   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointFocalAndExtraDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointFocalAndExtraDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factor from stacked
-   * host data.
+   * Set the values for the point consts SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint
+   * factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointPointDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointPointDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factor from stacked
-   * device data.
+   * Set the values for the point consts SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint
+   * factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointPointDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointPointDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current number of
-   * SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factors.
+   * Set the current number of SimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetSimpleRadialSplitFixedPoseFixedFocalAndExtraFixedPointNum(size_t num);
 
@@ -2499,99 +2153,82 @@ class GraphSolver {
    * Set the indices for the focal_and_extra argument for the
    * SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factor from host.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointFocalAndExtraIndicesFromHost(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointFocalAndExtraIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the focal_and_extra argument for the
    * SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factor from device.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointFocalAndExtraIndicesFromDevice(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointFocalAndExtraIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked
-   * host data.
+   * SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointSensorFromRigDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointSensorFromRigDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked
-   * device data.
+   * SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointSensorFromRigDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointSensorFromRigDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked
-   * host data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint
+   * factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointPixelDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointPixelDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked
-   * device data.
+   * Set the values for the pixel consts SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint
+   * factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointPixelDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointPixelDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked
-   * host data.
+   * Set the values for the pose consts SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint
+   * factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointPoseDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointPoseDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked
-   * device data.
+   * Set the values for the pose consts SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint
+   * factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointPoseDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointPoseDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the principal_point consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked
-   * host data.
+   * SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointPrincipalPointDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointPrincipalPointDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the principal_point consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked
-   * device data.
+   * SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2600,60 +2237,49 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked
-   * host data.
+   * Set the values for the point consts SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint
+   * factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointPointDataFromStackedHost(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointPointDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts
-   * SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked
-   * device data.
+   * Set the values for the point consts SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint
+   * factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointPointDataFromStackedDevice(
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointPointDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current number of
-   * SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factors.
+   * Set the current number of SimpleRadialSplitFixedPoseFixedPrincipalPointFixedPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
-  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointNum(
-      size_t num);
+  void SetSimpleRadialSplitFixedPoseFixedPrincipalPointFixedPointNum(size_t num);
 
   /**
    * Set the indices for the pose argument for the
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor
-   * from host.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor from host.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPointPoseIndicesFromHost(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPointPoseIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the pose argument for the
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor
-   * from device.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor from device.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPointPoseIndicesFromDevice(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPointPoseIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor
-   * from stacked host data.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2663,8 +2289,8 @@ class GraphSolver {
 
   /**
    * Set the values for the sensor_from_rig consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor
-   * from stacked device data.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2674,19 +2300,17 @@ class GraphSolver {
 
   /**
    * Set the values for the pixel consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor
-   * from stacked host data.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPointPixelDataFromStackedHost(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPointPixelDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the pixel consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor
-   * from stacked device data.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2696,8 +2320,7 @@ class GraphSolver {
 
   /**
    * Set the values for the focal_and_extra consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor
-   * from stacked host data.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2707,8 +2330,8 @@ class GraphSolver {
 
   /**
    * Set the values for the focal_and_extra consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor
-   * from stacked device data.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2718,8 +2341,7 @@ class GraphSolver {
 
   /**
    * Set the values for the principal_point consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor
-   * from stacked host data.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2729,8 +2351,8 @@ class GraphSolver {
 
   /**
    * Set the values for the principal_point consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor
-   * from stacked device data.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2740,19 +2362,17 @@ class GraphSolver {
 
   /**
    * Set the values for the point consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor
-   * from stacked host data.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPointPointDataFromStackedHost(
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPointPointDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the point consts
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor
-   * from stacked device data.
+   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2761,175 +2381,164 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current number of
-   * SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint factors.
+   * Set the current number of SimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPoint
+   * factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
-  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPointNum(
-      size_t num);
+  void SetSimpleRadialSplitFixedFocalAndExtraFixedPrincipalPointFixedPointNum(size_t num);
 
   /**
-   * Set the indices for the pose argument for the PinholeSplitFixedFocal factor
-   * from host.
+   * Set the indices for the pose argument for the PinholeSplitFixedFocal factor from host.
    */
-  void SetPinholeSplitFixedFocalPoseIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeSplitFixedFocalPoseIndicesFromHost(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the pose argument for the PinholeSplitFixedFocal factor
-   * from device.
+   * Set the indices for the pose argument for the PinholeSplitFixedFocal factor from device.
    */
-  void SetPinholeSplitFixedFocalPoseIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeSplitFixedFocalPoseIndicesFromDevice(const unsigned int* const indices,
+                                                      size_t num);
 
   /**
-   * Set the indices for the principal_point argument for the
-   * PinholeSplitFixedFocal factor from host.
+   * Set the indices for the principal_point argument for the PinholeSplitFixedFocal factor from
+   * host.
    */
-  void SetPinholeSplitFixedFocalPrincipalPointIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeSplitFixedFocalPrincipalPointIndicesFromHost(const unsigned int* const indices,
+                                                              size_t num);
 
   /**
-   * Set the indices for the principal_point argument for the
-   * PinholeSplitFixedFocal factor from device.
+   * Set the indices for the principal_point argument for the PinholeSplitFixedFocal factor from
+   * device.
    */
-  void SetPinholeSplitFixedFocalPrincipalPointIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeSplitFixedFocalPrincipalPointIndicesFromDevice(const unsigned int* const indices,
+                                                                size_t num);
 
   /**
-   * Set the indices for the point argument for the PinholeSplitFixedFocal
-   * factor from host.
+   * Set the indices for the point argument for the PinholeSplitFixedFocal factor from host.
    */
-  void SetPinholeSplitFixedFocalPointIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeSplitFixedFocalPointIndicesFromHost(const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the PinholeSplitFixedFocal
-   * factor from device.
+   * Set the indices for the point argument for the PinholeSplitFixedFocal factor from device.
    */
-  void SetPinholeSplitFixedFocalPointIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeSplitFixedFocalPointIndicesFromDevice(const unsigned int* const indices,
+                                                       size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts PinholeSplitFixedFocal factor
-   * from stacked host data.
+   * Set the values for the sensor_from_rig consts PinholeSplitFixedFocal factor from stacked host
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedFocalSensorFromRigDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedFocalSensorFromRigDataFromStackedHost(const double* const data,
+                                                                 size_t offset, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts PinholeSplitFixedFocal factor
-   * from stacked device data.
+   * Set the values for the sensor_from_rig consts PinholeSplitFixedFocal factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedFocalSensorFromRigDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedFocalSensorFromRigDataFromStackedDevice(const double* const data,
+                                                                   size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts PinholeSplitFixedFocal factor from
-   * stacked host data.
+   * Set the values for the pixel consts PinholeSplitFixedFocal factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedFocalPixelDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedFocalPixelDataFromStackedHost(const double* const data, size_t offset,
+                                                         size_t num);
 
   /**
-   * Set the values for the pixel consts PinholeSplitFixedFocal factor from
-   * stacked device data.
+   * Set the values for the pixel consts PinholeSplitFixedFocal factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedFocalPixelDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedFocalPixelDataFromStackedDevice(const double* const data, size_t offset,
+                                                           size_t num);
 
   /**
-   * Set the values for the focal consts PinholeSplitFixedFocal factor from
-   * stacked host data.
+   * Set the values for the focal consts PinholeSplitFixedFocal factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedFocalFocalDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedFocalFocalDataFromStackedHost(const double* const data, size_t offset,
+                                                         size_t num);
 
   /**
-   * Set the values for the focal consts PinholeSplitFixedFocal factor from
-   * stacked device data.
+   * Set the values for the focal consts PinholeSplitFixedFocal factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedFocalFocalDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedFocalFocalDataFromStackedDevice(const double* const data, size_t offset,
+                                                           size_t num);
 
   /**
    * Set the current number of PinholeSplitFixedFocal factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholeSplitFixedFocalNum(size_t num);
 
   /**
-   * Set the indices for the pose argument for the
-   * PinholeSplitFixedPrincipalPoint factor from host.
+   * Set the indices for the pose argument for the PinholeSplitFixedPrincipalPoint factor from host.
    */
-  void SetPinholeSplitFixedPrincipalPointPoseIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeSplitFixedPrincipalPointPoseIndicesFromHost(const unsigned int* const indices,
+                                                             size_t num);
 
   /**
-   * Set the indices for the pose argument for the
-   * PinholeSplitFixedPrincipalPoint factor from device.
+   * Set the indices for the pose argument for the PinholeSplitFixedPrincipalPoint factor from
+   * device.
    */
-  void SetPinholeSplitFixedPrincipalPointPoseIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeSplitFixedPrincipalPointPoseIndicesFromDevice(const unsigned int* const indices,
+                                                               size_t num);
 
   /**
-   * Set the indices for the focal argument for the
-   * PinholeSplitFixedPrincipalPoint factor from host.
+   * Set the indices for the focal argument for the PinholeSplitFixedPrincipalPoint factor from
+   * host.
    */
-  void SetPinholeSplitFixedPrincipalPointFocalIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeSplitFixedPrincipalPointFocalIndicesFromHost(const unsigned int* const indices,
+                                                              size_t num);
 
   /**
-   * Set the indices for the focal argument for the
-   * PinholeSplitFixedPrincipalPoint factor from device.
+   * Set the indices for the focal argument for the PinholeSplitFixedPrincipalPoint factor from
+   * device.
    */
-  void SetPinholeSplitFixedPrincipalPointFocalIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeSplitFixedPrincipalPointFocalIndicesFromDevice(const unsigned int* const indices,
+                                                                size_t num);
 
   /**
-   * Set the indices for the point argument for the
-   * PinholeSplitFixedPrincipalPoint factor from host.
+   * Set the indices for the point argument for the PinholeSplitFixedPrincipalPoint factor from
+   * host.
    */
-  void SetPinholeSplitFixedPrincipalPointPointIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeSplitFixedPrincipalPointPointIndicesFromHost(const unsigned int* const indices,
+                                                              size_t num);
 
   /**
-   * Set the indices for the point argument for the
-   * PinholeSplitFixedPrincipalPoint factor from device.
+   * Set the indices for the point argument for the PinholeSplitFixedPrincipalPoint factor from
+   * device.
    */
-  void SetPinholeSplitFixedPrincipalPointPointIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeSplitFixedPrincipalPointPointIndicesFromDevice(const unsigned int* const indices,
+                                                                size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedPrincipalPoint factor from stacked host data.
+   * Set the values for the sensor_from_rig consts PinholeSplitFixedPrincipalPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedPrincipalPointSensorFromRigDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedPrincipalPointSensorFromRigDataFromStackedHost(const double* const data,
+                                                                          size_t offset,
+                                                                          size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedPrincipalPoint factor from stacked device data.
+   * Set the values for the sensor_from_rig consts PinholeSplitFixedPrincipalPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2937,35 +2546,36 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts PinholeSplitFixedPrincipalPoint factor
-   * from stacked host data.
+   * Set the values for the pixel consts PinholeSplitFixedPrincipalPoint factor from stacked host
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedPrincipalPointPixelDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedPrincipalPointPixelDataFromStackedHost(const double* const data,
+                                                                  size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts PinholeSplitFixedPrincipalPoint factor
-   * from stacked device data.
+   * Set the values for the pixel consts PinholeSplitFixedPrincipalPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedPrincipalPointPixelDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedPrincipalPointPixelDataFromStackedDevice(const double* const data,
+                                                                    size_t offset, size_t num);
 
   /**
-   * Set the values for the principal_point consts
-   * PinholeSplitFixedPrincipalPoint factor from stacked host data.
+   * Set the values for the principal_point consts PinholeSplitFixedPrincipalPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedPrincipalPointPrincipalPointDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedPrincipalPointPrincipalPointDataFromStackedHost(const double* const data,
+                                                                           size_t offset,
+                                                                           size_t num);
 
   /**
-   * Set the values for the principal_point consts
-   * PinholeSplitFixedPrincipalPoint factor from stacked device data.
+   * Set the values for the principal_point consts PinholeSplitFixedPrincipalPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -2975,52 +2585,53 @@ class GraphSolver {
   /**
    * Set the current number of PinholeSplitFixedPrincipalPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholeSplitFixedPrincipalPointNum(size_t num);
 
   /**
-   * Set the indices for the principal_point argument for the
-   * PinholeSplitFixedPoseFixedFocal factor from host.
+   * Set the indices for the principal_point argument for the PinholeSplitFixedPoseFixedFocal factor
+   * from host.
    */
   void SetPinholeSplitFixedPoseFixedFocalPrincipalPointIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the principal_point argument for the
-   * PinholeSplitFixedPoseFixedFocal factor from device.
+   * Set the indices for the principal_point argument for the PinholeSplitFixedPoseFixedFocal factor
+   * from device.
    */
   void SetPinholeSplitFixedPoseFixedFocalPrincipalPointIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the
-   * PinholeSplitFixedPoseFixedFocal factor from host.
+   * Set the indices for the point argument for the PinholeSplitFixedPoseFixedFocal factor from
+   * host.
    */
-  void SetPinholeSplitFixedPoseFixedFocalPointIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeSplitFixedPoseFixedFocalPointIndicesFromHost(const unsigned int* const indices,
+                                                              size_t num);
 
   /**
-   * Set the indices for the point argument for the
-   * PinholeSplitFixedPoseFixedFocal factor from device.
+   * Set the indices for the point argument for the PinholeSplitFixedPoseFixedFocal factor from
+   * device.
    */
-  void SetPinholeSplitFixedPoseFixedFocalPointIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeSplitFixedPoseFixedFocalPointIndicesFromDevice(const unsigned int* const indices,
+                                                                size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedPoseFixedFocal factor from stacked host data.
+   * Set the values for the sensor_from_rig consts PinholeSplitFixedPoseFixedFocal factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedPoseFixedFocalSensorFromRigDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedPoseFixedFocalSensorFromRigDataFromStackedHost(const double* const data,
+                                                                          size_t offset,
+                                                                          size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedPoseFixedFocal factor from stacked device data.
+   * Set the values for the sensor_from_rig consts PinholeSplitFixedPoseFixedFocal factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3028,128 +2639,127 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts PinholeSplitFixedPoseFixedFocal factor
-   * from stacked host data.
+   * Set the values for the pixel consts PinholeSplitFixedPoseFixedFocal factor from stacked host
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedPoseFixedFocalPixelDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedPoseFixedFocalPixelDataFromStackedHost(const double* const data,
+                                                                  size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts PinholeSplitFixedPoseFixedFocal factor
-   * from stacked device data.
+   * Set the values for the pixel consts PinholeSplitFixedPoseFixedFocal factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedPoseFixedFocalPixelDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedPoseFixedFocalPixelDataFromStackedDevice(const double* const data,
+                                                                    size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts PinholeSplitFixedPoseFixedFocal factor
-   * from stacked host data.
+   * Set the values for the pose consts PinholeSplitFixedPoseFixedFocal factor from stacked host
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedPoseFixedFocalPoseDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedPoseFixedFocalPoseDataFromStackedHost(const double* const data,
+                                                                 size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts PinholeSplitFixedPoseFixedFocal factor
-   * from stacked device data.
+   * Set the values for the pose consts PinholeSplitFixedPoseFixedFocal factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedPoseFixedFocalPoseDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedPoseFixedFocalPoseDataFromStackedDevice(const double* const data,
+                                                                   size_t offset, size_t num);
 
   /**
-   * Set the values for the focal consts PinholeSplitFixedPoseFixedFocal factor
-   * from stacked host data.
+   * Set the values for the focal consts PinholeSplitFixedPoseFixedFocal factor from stacked host
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedPoseFixedFocalFocalDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedPoseFixedFocalFocalDataFromStackedHost(const double* const data,
+                                                                  size_t offset, size_t num);
 
   /**
-   * Set the values for the focal consts PinholeSplitFixedPoseFixedFocal factor
-   * from stacked device data.
+   * Set the values for the focal consts PinholeSplitFixedPoseFixedFocal factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedPoseFixedFocalFocalDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedPoseFixedFocalFocalDataFromStackedDevice(const double* const data,
+                                                                    size_t offset, size_t num);
 
   /**
    * Set the current number of PinholeSplitFixedPoseFixedFocal factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholeSplitFixedPoseFixedFocalNum(size_t num);
 
   /**
-   * Set the indices for the focal argument for the
-   * PinholeSplitFixedPoseFixedPrincipalPoint factor from host.
+   * Set the indices for the focal argument for the PinholeSplitFixedPoseFixedPrincipalPoint factor
+   * from host.
    */
   void SetPinholeSplitFixedPoseFixedPrincipalPointFocalIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the focal argument for the
-   * PinholeSplitFixedPoseFixedPrincipalPoint factor from device.
+   * Set the indices for the focal argument for the PinholeSplitFixedPoseFixedPrincipalPoint factor
+   * from device.
    */
   void SetPinholeSplitFixedPoseFixedPrincipalPointFocalIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the
-   * PinholeSplitFixedPoseFixedPrincipalPoint factor from host.
+   * Set the indices for the point argument for the PinholeSplitFixedPoseFixedPrincipalPoint factor
+   * from host.
    */
   void SetPinholeSplitFixedPoseFixedPrincipalPointPointIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the
-   * PinholeSplitFixedPoseFixedPrincipalPoint factor from device.
+   * Set the indices for the point argument for the PinholeSplitFixedPoseFixedPrincipalPoint factor
+   * from device.
    */
   void SetPinholeSplitFixedPoseFixedPrincipalPointPointIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedPoseFixedPrincipalPoint factor from stacked host data.
+   * Set the values for the sensor_from_rig consts PinholeSplitFixedPoseFixedPrincipalPoint factor
+   * from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedPrincipalPointSensorFromRigDataFromStackedHost(
+  void SetPinholeSplitFixedPoseFixedPrincipalPointSensorFromRigDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedPoseFixedPrincipalPoint factor from stacked device data.
+   * Set the values for the sensor_from_rig consts PinholeSplitFixedPoseFixedPrincipalPoint factor
+   * from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedPrincipalPointSensorFromRigDataFromStackedDevice(
+  void SetPinholeSplitFixedPoseFixedPrincipalPointSensorFromRigDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * PinholeSplitFixedPoseFixedPrincipalPoint factor from stacked host data.
+   * Set the values for the pixel consts PinholeSplitFixedPoseFixedPrincipalPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedPoseFixedPrincipalPointPixelDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedPoseFixedPrincipalPointPixelDataFromStackedHost(const double* const data,
+                                                                           size_t offset,
+                                                                           size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * PinholeSplitFixedPoseFixedPrincipalPoint factor from stacked device data.
+   * Set the values for the pixel consts PinholeSplitFixedPoseFixedPrincipalPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3157,17 +2767,18 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts PinholeSplitFixedPoseFixedPrincipalPoint
-   * factor from stacked host data.
+   * Set the values for the pose consts PinholeSplitFixedPoseFixedPrincipalPoint factor from stacked
+   * host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedPoseFixedPrincipalPointPoseDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedPoseFixedPrincipalPointPoseDataFromStackedHost(const double* const data,
+                                                                          size_t offset,
+                                                                          size_t num);
 
   /**
-   * Set the values for the pose consts PinholeSplitFixedPoseFixedPrincipalPoint
-   * factor from stacked device data.
+   * Set the values for the pose consts PinholeSplitFixedPoseFixedPrincipalPoint factor from stacked
+   * device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3175,85 +2786,81 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the principal_point consts
-   * PinholeSplitFixedPoseFixedPrincipalPoint factor from stacked host data.
+   * Set the values for the principal_point consts PinholeSplitFixedPoseFixedPrincipalPoint factor
+   * from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedPrincipalPointPrincipalPointDataFromStackedHost(
+  void SetPinholeSplitFixedPoseFixedPrincipalPointPrincipalPointDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the principal_point consts
-   * PinholeSplitFixedPoseFixedPrincipalPoint factor from stacked device data.
+   * Set the values for the principal_point consts PinholeSplitFixedPoseFixedPrincipalPoint factor
+   * from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedPrincipalPointPrincipalPointDataFromStackedDevice(
+  void SetPinholeSplitFixedPoseFixedPrincipalPointPrincipalPointDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the current number of PinholeSplitFixedPoseFixedPrincipalPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholeSplitFixedPoseFixedPrincipalPointNum(size_t num);
 
   /**
-   * Set the indices for the pose argument for the
-   * PinholeSplitFixedFocalFixedPrincipalPoint factor from host.
+   * Set the indices for the pose argument for the PinholeSplitFixedFocalFixedPrincipalPoint factor
+   * from host.
    */
   void SetPinholeSplitFixedFocalFixedPrincipalPointPoseIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the pose argument for the
-   * PinholeSplitFixedFocalFixedPrincipalPoint factor from device.
+   * Set the indices for the pose argument for the PinholeSplitFixedFocalFixedPrincipalPoint factor
+   * from device.
    */
   void SetPinholeSplitFixedFocalFixedPrincipalPointPoseIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the
-   * PinholeSplitFixedFocalFixedPrincipalPoint factor from host.
+   * Set the indices for the point argument for the PinholeSplitFixedFocalFixedPrincipalPoint factor
+   * from host.
    */
   void SetPinholeSplitFixedFocalFixedPrincipalPointPointIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the point argument for the
-   * PinholeSplitFixedFocalFixedPrincipalPoint factor from device.
+   * Set the indices for the point argument for the PinholeSplitFixedFocalFixedPrincipalPoint factor
+   * from device.
    */
   void SetPinholeSplitFixedFocalFixedPrincipalPointPointIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedFocalFixedPrincipalPoint factor from stacked host data.
+   * Set the values for the sensor_from_rig consts PinholeSplitFixedFocalFixedPrincipalPoint factor
+   * from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedFocalFixedPrincipalPointSensorFromRigDataFromStackedHost(
+  void SetPinholeSplitFixedFocalFixedPrincipalPointSensorFromRigDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedFocalFixedPrincipalPoint factor from stacked device data.
+   * Set the values for the sensor_from_rig consts PinholeSplitFixedFocalFixedPrincipalPoint factor
+   * from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedFocalFixedPrincipalPointSensorFromRigDataFromStackedDevice(
+  void SetPinholeSplitFixedFocalFixedPrincipalPointSensorFromRigDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * PinholeSplitFixedFocalFixedPrincipalPoint factor from stacked host data.
+   * Set the values for the pixel consts PinholeSplitFixedFocalFixedPrincipalPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3261,8 +2868,8 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * PinholeSplitFixedFocalFixedPrincipalPoint factor from stacked device data.
+   * Set the values for the pixel consts PinholeSplitFixedFocalFixedPrincipalPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3270,8 +2877,8 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the focal consts
-   * PinholeSplitFixedFocalFixedPrincipalPoint factor from stacked host data.
+   * Set the values for the focal consts PinholeSplitFixedFocalFixedPrincipalPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3279,8 +2886,8 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the focal consts
-   * PinholeSplitFixedFocalFixedPrincipalPoint factor from stacked device data.
+   * Set the values for the focal consts PinholeSplitFixedFocalFixedPrincipalPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3288,75 +2895,73 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the principal_point consts
-   * PinholeSplitFixedFocalFixedPrincipalPoint factor from stacked host data.
+   * Set the values for the principal_point consts PinholeSplitFixedFocalFixedPrincipalPoint factor
+   * from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedFocalFixedPrincipalPointPrincipalPointDataFromStackedHost(
+  void SetPinholeSplitFixedFocalFixedPrincipalPointPrincipalPointDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the principal_point consts
-   * PinholeSplitFixedFocalFixedPrincipalPoint factor from stacked device data.
+   * Set the values for the principal_point consts PinholeSplitFixedFocalFixedPrincipalPoint factor
+   * from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedFocalFixedPrincipalPointPrincipalPointDataFromStackedDevice(
+  void SetPinholeSplitFixedFocalFixedPrincipalPointPrincipalPointDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current number of PinholeSplitFixedFocalFixedPrincipalPoint
-   * factors.
+   * Set the current number of PinholeSplitFixedFocalFixedPrincipalPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholeSplitFixedFocalFixedPrincipalPointNum(size_t num);
 
   /**
-   * Set the indices for the pose argument for the
-   * PinholeSplitFixedFocalFixedPoint factor from host.
+   * Set the indices for the pose argument for the PinholeSplitFixedFocalFixedPoint factor from
+   * host.
    */
-  void SetPinholeSplitFixedFocalFixedPointPoseIndicesFromHost(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeSplitFixedFocalFixedPointPoseIndicesFromHost(const unsigned int* const indices,
+                                                              size_t num);
 
   /**
-   * Set the indices for the pose argument for the
-   * PinholeSplitFixedFocalFixedPoint factor from device.
+   * Set the indices for the pose argument for the PinholeSplitFixedFocalFixedPoint factor from
+   * device.
    */
-  void SetPinholeSplitFixedFocalFixedPointPoseIndicesFromDevice(
-      const unsigned int* const indices, size_t num);
+  void SetPinholeSplitFixedFocalFixedPointPoseIndicesFromDevice(const unsigned int* const indices,
+                                                                size_t num);
 
   /**
-   * Set the indices for the principal_point argument for the
-   * PinholeSplitFixedFocalFixedPoint factor from host.
+   * Set the indices for the principal_point argument for the PinholeSplitFixedFocalFixedPoint
+   * factor from host.
    */
   void SetPinholeSplitFixedFocalFixedPointPrincipalPointIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the principal_point argument for the
-   * PinholeSplitFixedFocalFixedPoint factor from device.
+   * Set the indices for the principal_point argument for the PinholeSplitFixedFocalFixedPoint
+   * factor from device.
    */
   void SetPinholeSplitFixedFocalFixedPointPrincipalPointIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedFocalFixedPoint factor from stacked host data.
+   * Set the values for the sensor_from_rig consts PinholeSplitFixedFocalFixedPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedFocalFixedPointSensorFromRigDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedFocalFixedPointSensorFromRigDataFromStackedHost(const double* const data,
+                                                                           size_t offset,
+                                                                           size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedFocalFixedPoint factor from stacked device data.
+   * Set the values for the sensor_from_rig consts PinholeSplitFixedFocalFixedPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3364,119 +2969,117 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts PinholeSplitFixedFocalFixedPoint factor
-   * from stacked host data.
+   * Set the values for the pixel consts PinholeSplitFixedFocalFixedPoint factor from stacked host
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedFocalFixedPointPixelDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedFocalFixedPointPixelDataFromStackedHost(const double* const data,
+                                                                   size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts PinholeSplitFixedFocalFixedPoint factor
-   * from stacked device data.
+   * Set the values for the pixel consts PinholeSplitFixedFocalFixedPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedFocalFixedPointPixelDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedFocalFixedPointPixelDataFromStackedDevice(const double* const data,
+                                                                     size_t offset, size_t num);
 
   /**
-   * Set the values for the focal consts PinholeSplitFixedFocalFixedPoint factor
-   * from stacked host data.
+   * Set the values for the focal consts PinholeSplitFixedFocalFixedPoint factor from stacked host
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedFocalFixedPointFocalDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedFocalFixedPointFocalDataFromStackedHost(const double* const data,
+                                                                   size_t offset, size_t num);
 
   /**
-   * Set the values for the focal consts PinholeSplitFixedFocalFixedPoint factor
-   * from stacked device data.
+   * Set the values for the focal consts PinholeSplitFixedFocalFixedPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedFocalFixedPointFocalDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedFocalFixedPointFocalDataFromStackedDevice(const double* const data,
+                                                                     size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts PinholeSplitFixedFocalFixedPoint factor
-   * from stacked host data.
+   * Set the values for the point consts PinholeSplitFixedFocalFixedPoint factor from stacked host
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedFocalFixedPointPointDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedFocalFixedPointPointDataFromStackedHost(const double* const data,
+                                                                   size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts PinholeSplitFixedFocalFixedPoint factor
-   * from stacked device data.
+   * Set the values for the point consts PinholeSplitFixedFocalFixedPoint factor from stacked device
+   * data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedFocalFixedPointPointDataFromStackedDevice(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedFocalFixedPointPointDataFromStackedDevice(const double* const data,
+                                                                     size_t offset, size_t num);
 
   /**
    * Set the current number of PinholeSplitFixedFocalFixedPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholeSplitFixedFocalFixedPointNum(size_t num);
 
   /**
-   * Set the indices for the pose argument for the
-   * PinholeSplitFixedPrincipalPointFixedPoint factor from host.
+   * Set the indices for the pose argument for the PinholeSplitFixedPrincipalPointFixedPoint factor
+   * from host.
    */
   void SetPinholeSplitFixedPrincipalPointFixedPointPoseIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the pose argument for the
-   * PinholeSplitFixedPrincipalPointFixedPoint factor from device.
+   * Set the indices for the pose argument for the PinholeSplitFixedPrincipalPointFixedPoint factor
+   * from device.
    */
   void SetPinholeSplitFixedPrincipalPointFixedPointPoseIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the focal argument for the
-   * PinholeSplitFixedPrincipalPointFixedPoint factor from host.
+   * Set the indices for the focal argument for the PinholeSplitFixedPrincipalPointFixedPoint factor
+   * from host.
    */
   void SetPinholeSplitFixedPrincipalPointFixedPointFocalIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the indices for the focal argument for the
-   * PinholeSplitFixedPrincipalPointFixedPoint factor from device.
+   * Set the indices for the focal argument for the PinholeSplitFixedPrincipalPointFixedPoint factor
+   * from device.
    */
   void SetPinholeSplitFixedPrincipalPointFixedPointFocalIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedPrincipalPointFixedPoint factor from stacked host data.
+   * Set the values for the sensor_from_rig consts PinholeSplitFixedPrincipalPointFixedPoint factor
+   * from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPrincipalPointFixedPointSensorFromRigDataFromStackedHost(
+  void SetPinholeSplitFixedPrincipalPointFixedPointSensorFromRigDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedPrincipalPointFixedPoint factor from stacked device data.
+   * Set the values for the sensor_from_rig consts PinholeSplitFixedPrincipalPointFixedPoint factor
+   * from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPrincipalPointFixedPointSensorFromRigDataFromStackedDevice(
+  void SetPinholeSplitFixedPrincipalPointFixedPointSensorFromRigDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * PinholeSplitFixedPrincipalPointFixedPoint factor from stacked host data.
+   * Set the values for the pixel consts PinholeSplitFixedPrincipalPointFixedPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3484,8 +3087,8 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * PinholeSplitFixedPrincipalPointFixedPoint factor from stacked device data.
+   * Set the values for the pixel consts PinholeSplitFixedPrincipalPointFixedPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3493,28 +3096,26 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the principal_point consts
-   * PinholeSplitFixedPrincipalPointFixedPoint factor from stacked host data.
+   * Set the values for the principal_point consts PinholeSplitFixedPrincipalPointFixedPoint factor
+   * from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPrincipalPointFixedPointPrincipalPointDataFromStackedHost(
+  void SetPinholeSplitFixedPrincipalPointFixedPointPrincipalPointDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the principal_point consts
-   * PinholeSplitFixedPrincipalPointFixedPoint factor from stacked device data.
+   * Set the values for the principal_point consts PinholeSplitFixedPrincipalPointFixedPoint factor
+   * from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPrincipalPointFixedPointPrincipalPointDataFromStackedDevice(
+  void SetPinholeSplitFixedPrincipalPointFixedPointPrincipalPointDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts
-   * PinholeSplitFixedPrincipalPointFixedPoint factor from stacked host data.
+   * Set the values for the point consts PinholeSplitFixedPrincipalPointFixedPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3522,8 +3123,8 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts
-   * PinholeSplitFixedPrincipalPointFixedPoint factor from stacked device data.
+   * Set the values for the point consts PinholeSplitFixedPrincipalPointFixedPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3531,12 +3132,11 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current number of PinholeSplitFixedPrincipalPointFixedPoint
-   * factors.
+   * Set the current number of PinholeSplitFixedPrincipalPointFixedPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholeSplitFixedPrincipalPointFixedPointNum(size_t num);
 
@@ -3544,135 +3144,112 @@ class GraphSolver {
    * Set the indices for the point argument for the
    * PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor from host.
    */
-  void
-  SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointPointIndicesFromHost(
+  void SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointPointIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the point argument for the
    * PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor from device.
    */
-  void
-  SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointPointIndicesFromDevice(
+  void SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointPointIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor from stacked host
-   * data.
+   * PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointSensorFromRigDataFromStackedHost(
+  void SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointSensorFromRigDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor from stacked
-   * device data.
+   * PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointSensorFromRigDataFromStackedDevice(
+  void SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointSensorFromRigDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor from stacked host
-   * data.
+   * Set the values for the pixel consts PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor
+   * from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointPixelDataFromStackedHost(
+  void SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointPixelDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor from stacked
-   * device data.
+   * Set the values for the pixel consts PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor
+   * from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointPixelDataFromStackedDevice(
+  void SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointPixelDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts
-   * PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor from stacked host
-   * data.
+   * Set the values for the pose consts PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor
+   * from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointPoseDataFromStackedHost(
+  void SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointPoseDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts
-   * PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor from stacked
-   * device data.
+   * Set the values for the pose consts PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor
+   * from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointPoseDataFromStackedDevice(
+  void SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointPoseDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the focal consts
-   * PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor from stacked host
-   * data.
+   * Set the values for the focal consts PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor
+   * from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointFocalDataFromStackedHost(
+  void SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointFocalDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the focal consts
-   * PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor from stacked
-   * device data.
+   * Set the values for the focal consts PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor
+   * from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointFocalDataFromStackedDevice(
+  void SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointFocalDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the principal_point consts
-   * PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor from stacked host
-   * data.
+   * PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointPrincipalPointDataFromStackedHost(
+  void SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointPrincipalPointDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the principal_point consts
-   * PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor from stacked
-   * device data.
+   * PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointPrincipalPointDataFromStackedDevice(
+  void SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointPrincipalPointDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current number of
-   * PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factors.
+   * Set the current number of PinholeSplitFixedPoseFixedFocalFixedPrincipalPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholeSplitFixedPoseFixedFocalFixedPrincipalPointNum(size_t num);
 
@@ -3680,41 +3257,37 @@ class GraphSolver {
    * Set the indices for the principal_point argument for the
    * PinholeSplitFixedPoseFixedFocalFixedPoint factor from host.
    */
-  void
-  SetPinholeSplitFixedPoseFixedFocalFixedPointPrincipalPointIndicesFromHost(
+  void SetPinholeSplitFixedPoseFixedFocalFixedPointPrincipalPointIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the principal_point argument for the
    * PinholeSplitFixedPoseFixedFocalFixedPoint factor from device.
    */
-  void
-  SetPinholeSplitFixedPoseFixedFocalFixedPointPrincipalPointIndicesFromDevice(
+  void SetPinholeSplitFixedPoseFixedFocalFixedPointPrincipalPointIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedPoseFixedFocalFixedPoint factor from stacked host data.
+   * Set the values for the sensor_from_rig consts PinholeSplitFixedPoseFixedFocalFixedPoint factor
+   * from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedFocalFixedPointSensorFromRigDataFromStackedHost(
+  void SetPinholeSplitFixedPoseFixedFocalFixedPointSensorFromRigDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedPoseFixedFocalFixedPoint factor from stacked device data.
+   * Set the values for the sensor_from_rig consts PinholeSplitFixedPoseFixedFocalFixedPoint factor
+   * from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedFocalFixedPointSensorFromRigDataFromStackedDevice(
+  void SetPinholeSplitFixedPoseFixedFocalFixedPointSensorFromRigDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * PinholeSplitFixedPoseFixedFocalFixedPoint factor from stacked host data.
+   * Set the values for the pixel consts PinholeSplitFixedPoseFixedFocalFixedPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3722,8 +3295,8 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * PinholeSplitFixedPoseFixedFocalFixedPoint factor from stacked device data.
+   * Set the values for the pixel consts PinholeSplitFixedPoseFixedFocalFixedPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3731,17 +3304,18 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts
-   * PinholeSplitFixedPoseFixedFocalFixedPoint factor from stacked host data.
+   * Set the values for the pose consts PinholeSplitFixedPoseFixedFocalFixedPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void SetPinholeSplitFixedPoseFixedFocalFixedPointPoseDataFromStackedHost(
-      const double* const data, size_t offset, size_t num);
+  void SetPinholeSplitFixedPoseFixedFocalFixedPointPoseDataFromStackedHost(const double* const data,
+                                                                           size_t offset,
+                                                                           size_t num);
 
   /**
-   * Set the values for the pose consts
-   * PinholeSplitFixedPoseFixedFocalFixedPoint factor from stacked device data.
+   * Set the values for the pose consts PinholeSplitFixedPoseFixedFocalFixedPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3749,8 +3323,8 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the focal consts
-   * PinholeSplitFixedPoseFixedFocalFixedPoint factor from stacked host data.
+   * Set the values for the focal consts PinholeSplitFixedPoseFixedFocalFixedPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3758,8 +3332,8 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the focal consts
-   * PinholeSplitFixedPoseFixedFocalFixedPoint factor from stacked device data.
+   * Set the values for the focal consts PinholeSplitFixedPoseFixedFocalFixedPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3767,8 +3341,8 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts
-   * PinholeSplitFixedPoseFixedFocalFixedPoint factor from stacked host data.
+   * Set the values for the point consts PinholeSplitFixedPoseFixedFocalFixedPoint factor from
+   * stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3776,8 +3350,8 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts
-   * PinholeSplitFixedPoseFixedFocalFixedPoint factor from stacked device data.
+   * Set the values for the point consts PinholeSplitFixedPoseFixedFocalFixedPoint factor from
+   * stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
@@ -3785,12 +3359,11 @@ class GraphSolver {
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current number of PinholeSplitFixedPoseFixedFocalFixedPoint
-   * factors.
+   * Set the current number of PinholeSplitFixedPoseFixedFocalFixedPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholeSplitFixedPoseFixedFocalFixedPointNum(size_t num);
 
@@ -3798,135 +3371,112 @@ class GraphSolver {
    * Set the indices for the focal argument for the
    * PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor from host.
    */
-  void
-  SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointFocalIndicesFromHost(
+  void SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointFocalIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the focal argument for the
    * PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor from device.
    */
-  void
-  SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointFocalIndicesFromDevice(
+  void SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointFocalIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked host
-   * data.
+   * PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointSensorFromRigDataFromStackedHost(
+  void SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointSensorFromRigDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked
-   * device data.
+   * PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointSensorFromRigDataFromStackedDevice(
+  void SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointSensorFromRigDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked host
-   * data.
+   * Set the values for the pixel consts PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor
+   * from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointPixelDataFromStackedHost(
+  void SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointPixelDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked
-   * device data.
+   * Set the values for the pixel consts PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor
+   * from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointPixelDataFromStackedDevice(
+  void SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointPixelDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts
-   * PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked host
-   * data.
+   * Set the values for the pose consts PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor
+   * from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointPoseDataFromStackedHost(
+  void SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointPoseDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pose consts
-   * PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked
-   * device data.
+   * Set the values for the pose consts PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor
+   * from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointPoseDataFromStackedDevice(
+  void SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointPoseDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the principal_point consts
-   * PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked host
-   * data.
+   * PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointPrincipalPointDataFromStackedHost(
+  void SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointPrincipalPointDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the principal_point consts
-   * PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked
-   * device data.
+   * PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointPrincipalPointDataFromStackedDevice(
+  void SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointPrincipalPointDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts
-   * PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked host
-   * data.
+   * Set the values for the point consts PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor
+   * from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointPointDataFromStackedHost(
+  void SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointPointDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts
-   * PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor from stacked
-   * device data.
+   * Set the values for the point consts PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factor
+   * from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointPointDataFromStackedDevice(
+  void SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointPointDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current number of
-   * PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factors.
+   * Set the current number of PinholeSplitFixedPoseFixedPrincipalPointFixedPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholeSplitFixedPoseFixedPrincipalPointFixedPointNum(size_t num);
 
@@ -3934,152 +3484,140 @@ class GraphSolver {
    * Set the indices for the pose argument for the
    * PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor from host.
    */
-  void
-  SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointPoseIndicesFromHost(
+  void SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointPoseIndicesFromHost(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the indices for the pose argument for the
    * PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor from device.
    */
-  void
-  SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointPoseIndicesFromDevice(
+  void SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointPoseIndicesFromDevice(
       const unsigned int* const indices, size_t num);
 
   /**
    * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor from stacked
-   * host data.
+   * PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointSensorFromRigDataFromStackedHost(
+  void SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointSensorFromRigDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the sensor_from_rig consts
-   * PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor from stacked
-   * device data.
+   * PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointSensorFromRigDataFromStackedDevice(
+  void SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointSensorFromRigDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor from stacked
-   * host data.
+   * Set the values for the pixel consts PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor
+   * from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointPixelDataFromStackedHost(
+  void SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointPixelDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the pixel consts
-   * PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor from stacked
-   * device data.
+   * Set the values for the pixel consts PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor
+   * from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointPixelDataFromStackedDevice(
+  void SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointPixelDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the focal consts
-   * PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor from stacked
-   * host data.
+   * Set the values for the focal consts PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor
+   * from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointFocalDataFromStackedHost(
+  void SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointFocalDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the focal consts
-   * PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor from stacked
-   * device data.
+   * Set the values for the focal consts PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor
+   * from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointFocalDataFromStackedDevice(
+  void SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointFocalDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the principal_point consts
-   * PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor from stacked
-   * host data.
+   * PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointPrincipalPointDataFromStackedHost(
+  void SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointPrincipalPointDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
    * Set the values for the principal_point consts
-   * PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor from stacked
-   * device data.
+   * PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointPrincipalPointDataFromStackedDevice(
+  void SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointPrincipalPointDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts
-   * PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor from stacked
-   * host data.
+   * Set the values for the point consts PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor
+   * from stacked host data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointPointDataFromStackedHost(
+  void SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointPointDataFromStackedHost(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the values for the point consts
-   * PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor from stacked
-   * device data.
+   * Set the values for the point consts PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factor
+   * from stacked device data.
    *
    * The offset can be used to start writing from a specific index.
    */
-  void
-  SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointPointDataFromStackedDevice(
+  void SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointPointDataFromStackedDevice(
       const double* const data, size_t offset, size_t num);
 
   /**
-   * Set the current number of
-   * PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factors.
+   * Set the current number of PinholeSplitFixedFocalFixedPrincipalPointFixedPoint factors.
    *
-   * The value is set during initialization and this function is only needed if
-   * you want to change the problem between optimization runs. This is work in
-   * progress and can have performance impacts.
+   * The value is set during initialization and this function is only needed if you want to
+   * change the problem between optimization runs. This is work in progress and can have
+   * performance impacts.
    */
   void SetPinholeSplitFixedFocalFixedPrincipalPointFixedPointNum(size_t num);
 
  private:
+  // Owns the device buffer and frees it on the device where it was allocated, so the defaulted
+  // move operations transfer ownership without double-freeing or leaking a move-assigned target.
+  struct CudaDeleter {
+    int device_id;
+
+    void operator()(uint8_t* ptr) const noexcept {
+      cudaSetDevice(device_id);
+      cudaFree(ptr);
+    }
+  };
+
   SolverParams<double> params_;
   int device_id_;
-  uint8_t* origin_ptr_;
+  std::unique_ptr<uint8_t, CudaDeleter> origin_ptr_;
   size_t scratch_inout_size_;
   size_t allocation_size_;
 
-  int solver_iter_;
-  int pcg_iter_;
+  int solver_iter_ = 0;
+  int pcg_iter_ = 0;
 
   bool indices_valid_;
 
-  double pcg_r_0_norm2_;
-  double pcg_r_kp1_norm2_;
+  double pcg_r_0_norm2_ = 0;
+  double pcg_r_kp1_norm2_ = 0;
 
   size_t PinholeCalib_num_;
   size_t PinholeCalib_num_max_;
@@ -4124,26 +3662,19 @@ class GraphSolver {
   size_t simple_radial_split_fixed_pose_fixed_principal_point_num_;
   size_t simple_radial_split_fixed_pose_fixed_principal_point_num_max_;
   size_t simple_radial_split_fixed_focal_and_extra_fixed_principal_point_num_;
-  size_t
-      simple_radial_split_fixed_focal_and_extra_fixed_principal_point_num_max_;
+  size_t simple_radial_split_fixed_focal_and_extra_fixed_principal_point_num_max_;
   size_t simple_radial_split_fixed_focal_and_extra_fixed_point_num_;
   size_t simple_radial_split_fixed_focal_and_extra_fixed_point_num_max_;
   size_t simple_radial_split_fixed_principal_point_fixed_point_num_;
   size_t simple_radial_split_fixed_principal_point_fixed_point_num_max_;
-  size_t
-      simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_principal_point_num_;
-  size_t
-      simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_principal_point_num_max_;
+  size_t simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_principal_point_num_;
+  size_t simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_principal_point_num_max_;
   size_t simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_point_num_;
-  size_t
-      simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_point_num_max_;
+  size_t simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_point_num_max_;
   size_t simple_radial_split_fixed_pose_fixed_principal_point_fixed_point_num_;
-  size_t
-      simple_radial_split_fixed_pose_fixed_principal_point_fixed_point_num_max_;
-  size_t
-      simple_radial_split_fixed_focal_and_extra_fixed_principal_point_fixed_point_num_;
-  size_t
-      simple_radial_split_fixed_focal_and_extra_fixed_principal_point_fixed_point_num_max_;
+  size_t simple_radial_split_fixed_pose_fixed_principal_point_fixed_point_num_max_;
+  size_t simple_radial_split_fixed_focal_and_extra_fixed_principal_point_fixed_point_num_;
+  size_t simple_radial_split_fixed_focal_and_extra_fixed_principal_point_fixed_point_num_max_;
   size_t pinhole_split_fixed_focal_num_;
   size_t pinhole_split_fixed_focal_num_max_;
   size_t pinhole_split_fixed_principal_point_num_;
@@ -4229,10 +3760,8 @@ class GraphSolver {
   SharedIndex* facs__simple_radial_fixed_point__args__calib__idx_shared_;
   double* facs__simple_radial_fixed_point__args__pixel__data_;
   double* facs__simple_radial_fixed_point__args__point__data_;
-  double*
-      facs__simple_radial_fixed_pose_fixed_point__args__sensor_from_rig__data_;
-  SharedIndex*
-      facs__simple_radial_fixed_pose_fixed_point__args__calib__idx_shared_;
+  double* facs__simple_radial_fixed_pose_fixed_point__args__sensor_from_rig__data_;
+  SharedIndex* facs__simple_radial_fixed_pose_fixed_point__args__calib__idx_shared_;
   double* facs__simple_radial_fixed_pose_fixed_point__args__pixel__data_;
   double* facs__simple_radial_fixed_pose_fixed_point__args__pose__data_;
   double* facs__simple_radial_fixed_pose_fixed_point__args__point__data_;
@@ -4256,88 +3785,57 @@ class GraphSolver {
   double* facs__pinhole_fixed_pose_fixed_point__args__pixel__data_;
   double* facs__pinhole_fixed_pose_fixed_point__args__pose__data_;
   double* facs__pinhole_fixed_pose_fixed_point__args__point__data_;
-  SharedIndex*
-      facs__simple_radial_split_fixed_focal_and_extra__args__pose__idx_shared_;
-  double*
-      facs__simple_radial_split_fixed_focal_and_extra__args__sensor_from_rig__data_;
-  SharedIndex*
-      facs__simple_radial_split_fixed_focal_and_extra__args__principal_point__idx_shared_;
-  SharedIndex*
-      facs__simple_radial_split_fixed_focal_and_extra__args__point__idx_shared_;
+  SharedIndex* facs__simple_radial_split_fixed_focal_and_extra__args__pose__idx_shared_;
+  double* facs__simple_radial_split_fixed_focal_and_extra__args__sensor_from_rig__data_;
+  SharedIndex* facs__simple_radial_split_fixed_focal_and_extra__args__principal_point__idx_shared_;
+  SharedIndex* facs__simple_radial_split_fixed_focal_and_extra__args__point__idx_shared_;
   double* facs__simple_radial_split_fixed_focal_and_extra__args__pixel__data_;
-  double*
-      facs__simple_radial_split_fixed_focal_and_extra__args__focal_and_extra__data_;
-  SharedIndex*
-      facs__simple_radial_split_fixed_principal_point__args__pose__idx_shared_;
-  double*
-      facs__simple_radial_split_fixed_principal_point__args__sensor_from_rig__data_;
-  SharedIndex*
-      facs__simple_radial_split_fixed_principal_point__args__focal_and_extra__idx_shared_;
-  SharedIndex*
-      facs__simple_radial_split_fixed_principal_point__args__point__idx_shared_;
+  double* facs__simple_radial_split_fixed_focal_and_extra__args__focal_and_extra__data_;
+  SharedIndex* facs__simple_radial_split_fixed_principal_point__args__pose__idx_shared_;
+  double* facs__simple_radial_split_fixed_principal_point__args__sensor_from_rig__data_;
+  SharedIndex* facs__simple_radial_split_fixed_principal_point__args__focal_and_extra__idx_shared_;
+  SharedIndex* facs__simple_radial_split_fixed_principal_point__args__point__idx_shared_;
   double* facs__simple_radial_split_fixed_principal_point__args__pixel__data_;
-  double*
-      facs__simple_radial_split_fixed_principal_point__args__principal_point__data_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_focal_and_extra__args__sensor_from_rig__data_;
+  double* facs__simple_radial_split_fixed_principal_point__args__principal_point__data_;
+  double* facs__simple_radial_split_fixed_pose_fixed_focal_and_extra__args__sensor_from_rig__data_;
   SharedIndex*
       facs__simple_radial_split_fixed_pose_fixed_focal_and_extra__args__principal_point__idx_shared_;
-  SharedIndex*
-      facs__simple_radial_split_fixed_pose_fixed_focal_and_extra__args__point__idx_shared_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_focal_and_extra__args__pixel__data_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_focal_and_extra__args__pose__data_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_focal_and_extra__args__focal_and_extra__data_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_principal_point__args__sensor_from_rig__data_;
+  SharedIndex* facs__simple_radial_split_fixed_pose_fixed_focal_and_extra__args__point__idx_shared_;
+  double* facs__simple_radial_split_fixed_pose_fixed_focal_and_extra__args__pixel__data_;
+  double* facs__simple_radial_split_fixed_pose_fixed_focal_and_extra__args__pose__data_;
+  double* facs__simple_radial_split_fixed_pose_fixed_focal_and_extra__args__focal_and_extra__data_;
+  double* facs__simple_radial_split_fixed_pose_fixed_principal_point__args__sensor_from_rig__data_;
   SharedIndex*
       facs__simple_radial_split_fixed_pose_fixed_principal_point__args__focal_and_extra__idx_shared_;
-  SharedIndex*
-      facs__simple_radial_split_fixed_pose_fixed_principal_point__args__point__idx_shared_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_principal_point__args__pixel__data_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_principal_point__args__pose__data_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_principal_point__args__principal_point__data_;
+  SharedIndex* facs__simple_radial_split_fixed_pose_fixed_principal_point__args__point__idx_shared_;
+  double* facs__simple_radial_split_fixed_pose_fixed_principal_point__args__pixel__data_;
+  double* facs__simple_radial_split_fixed_pose_fixed_principal_point__args__pose__data_;
+  double* facs__simple_radial_split_fixed_pose_fixed_principal_point__args__principal_point__data_;
   SharedIndex*
       facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point__args__pose__idx_shared_;
   double*
       facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point__args__sensor_from_rig__data_;
   SharedIndex*
       facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point__args__point__idx_shared_;
-  double*
-      facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point__args__pixel__data_;
+  double* facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point__args__pixel__data_;
   double*
       facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point__args__focal_and_extra__data_;
   double*
       facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point__args__principal_point__data_;
-  SharedIndex*
-      facs__simple_radial_split_fixed_focal_and_extra_fixed_point__args__pose__idx_shared_;
-  double*
-      facs__simple_radial_split_fixed_focal_and_extra_fixed_point__args__sensor_from_rig__data_;
+  SharedIndex* facs__simple_radial_split_fixed_focal_and_extra_fixed_point__args__pose__idx_shared_;
+  double* facs__simple_radial_split_fixed_focal_and_extra_fixed_point__args__sensor_from_rig__data_;
   SharedIndex*
       facs__simple_radial_split_fixed_focal_and_extra_fixed_point__args__principal_point__idx_shared_;
-  double*
-      facs__simple_radial_split_fixed_focal_and_extra_fixed_point__args__pixel__data_;
-  double*
-      facs__simple_radial_split_fixed_focal_and_extra_fixed_point__args__focal_and_extra__data_;
-  double*
-      facs__simple_radial_split_fixed_focal_and_extra_fixed_point__args__point__data_;
-  SharedIndex*
-      facs__simple_radial_split_fixed_principal_point_fixed_point__args__pose__idx_shared_;
-  double*
-      facs__simple_radial_split_fixed_principal_point_fixed_point__args__sensor_from_rig__data_;
+  double* facs__simple_radial_split_fixed_focal_and_extra_fixed_point__args__pixel__data_;
+  double* facs__simple_radial_split_fixed_focal_and_extra_fixed_point__args__focal_and_extra__data_;
+  double* facs__simple_radial_split_fixed_focal_and_extra_fixed_point__args__point__data_;
+  SharedIndex* facs__simple_radial_split_fixed_principal_point_fixed_point__args__pose__idx_shared_;
+  double* facs__simple_radial_split_fixed_principal_point_fixed_point__args__sensor_from_rig__data_;
   SharedIndex*
       facs__simple_radial_split_fixed_principal_point_fixed_point__args__focal_and_extra__idx_shared_;
-  double*
-      facs__simple_radial_split_fixed_principal_point_fixed_point__args__pixel__data_;
-  double*
-      facs__simple_radial_split_fixed_principal_point_fixed_point__args__principal_point__data_;
-  double*
-      facs__simple_radial_split_fixed_principal_point_fixed_point__args__point__data_;
+  double* facs__simple_radial_split_fixed_principal_point_fixed_point__args__pixel__data_;
+  double* facs__simple_radial_split_fixed_principal_point_fixed_point__args__principal_point__data_;
+  double* facs__simple_radial_split_fixed_principal_point_fixed_point__args__point__data_;
   double*
       facs__simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_principal_point__args__sensor_from_rig__data_;
   SharedIndex*
@@ -4356,8 +3854,7 @@ class GraphSolver {
       facs__simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_point__args__principal_point__idx_shared_;
   double*
       facs__simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_point__args__pixel__data_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_point__args__pose__data_;
+  double* facs__simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_point__args__pose__data_;
   double*
       facs__simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_point__args__focal_and_extra__data_;
   double*
@@ -4368,8 +3865,7 @@ class GraphSolver {
       facs__simple_radial_split_fixed_pose_fixed_principal_point_fixed_point__args__focal_and_extra__idx_shared_;
   double*
       facs__simple_radial_split_fixed_pose_fixed_principal_point_fixed_point__args__pixel__data_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_principal_point_fixed_point__args__pose__data_;
+  double* facs__simple_radial_split_fixed_pose_fixed_principal_point_fixed_point__args__pose__data_;
   double*
       facs__simple_radial_split_fixed_pose_fixed_principal_point_fixed_point__args__principal_point__data_;
   double*
@@ -4388,124 +3884,80 @@ class GraphSolver {
       facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point_fixed_point__args__point__data_;
   SharedIndex* facs__pinhole_split_fixed_focal__args__pose__idx_shared_;
   double* facs__pinhole_split_fixed_focal__args__sensor_from_rig__data_;
-  SharedIndex*
-      facs__pinhole_split_fixed_focal__args__principal_point__idx_shared_;
+  SharedIndex* facs__pinhole_split_fixed_focal__args__principal_point__idx_shared_;
   SharedIndex* facs__pinhole_split_fixed_focal__args__point__idx_shared_;
   double* facs__pinhole_split_fixed_focal__args__pixel__data_;
   double* facs__pinhole_split_fixed_focal__args__focal__data_;
-  SharedIndex*
-      facs__pinhole_split_fixed_principal_point__args__pose__idx_shared_;
-  double*
-      facs__pinhole_split_fixed_principal_point__args__sensor_from_rig__data_;
-  SharedIndex*
-      facs__pinhole_split_fixed_principal_point__args__focal__idx_shared_;
-  SharedIndex*
-      facs__pinhole_split_fixed_principal_point__args__point__idx_shared_;
+  SharedIndex* facs__pinhole_split_fixed_principal_point__args__pose__idx_shared_;
+  double* facs__pinhole_split_fixed_principal_point__args__sensor_from_rig__data_;
+  SharedIndex* facs__pinhole_split_fixed_principal_point__args__focal__idx_shared_;
+  SharedIndex* facs__pinhole_split_fixed_principal_point__args__point__idx_shared_;
   double* facs__pinhole_split_fixed_principal_point__args__pixel__data_;
-  double*
-      facs__pinhole_split_fixed_principal_point__args__principal_point__data_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_focal__args__sensor_from_rig__data_;
-  SharedIndex*
-      facs__pinhole_split_fixed_pose_fixed_focal__args__principal_point__idx_shared_;
-  SharedIndex*
-      facs__pinhole_split_fixed_pose_fixed_focal__args__point__idx_shared_;
+  double* facs__pinhole_split_fixed_principal_point__args__principal_point__data_;
+  double* facs__pinhole_split_fixed_pose_fixed_focal__args__sensor_from_rig__data_;
+  SharedIndex* facs__pinhole_split_fixed_pose_fixed_focal__args__principal_point__idx_shared_;
+  SharedIndex* facs__pinhole_split_fixed_pose_fixed_focal__args__point__idx_shared_;
   double* facs__pinhole_split_fixed_pose_fixed_focal__args__pixel__data_;
   double* facs__pinhole_split_fixed_pose_fixed_focal__args__pose__data_;
   double* facs__pinhole_split_fixed_pose_fixed_focal__args__focal__data_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_principal_point__args__sensor_from_rig__data_;
-  SharedIndex*
-      facs__pinhole_split_fixed_pose_fixed_principal_point__args__focal__idx_shared_;
-  SharedIndex*
-      facs__pinhole_split_fixed_pose_fixed_principal_point__args__point__idx_shared_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_principal_point__args__pixel__data_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_principal_point__args__pose__data_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_principal_point__args__principal_point__data_;
-  SharedIndex*
-      facs__pinhole_split_fixed_focal_fixed_principal_point__args__pose__idx_shared_;
-  double*
-      facs__pinhole_split_fixed_focal_fixed_principal_point__args__sensor_from_rig__data_;
-  SharedIndex*
-      facs__pinhole_split_fixed_focal_fixed_principal_point__args__point__idx_shared_;
-  double*
-      facs__pinhole_split_fixed_focal_fixed_principal_point__args__pixel__data_;
-  double*
-      facs__pinhole_split_fixed_focal_fixed_principal_point__args__focal__data_;
-  double*
-      facs__pinhole_split_fixed_focal_fixed_principal_point__args__principal_point__data_;
-  SharedIndex*
-      facs__pinhole_split_fixed_focal_fixed_point__args__pose__idx_shared_;
-  double*
-      facs__pinhole_split_fixed_focal_fixed_point__args__sensor_from_rig__data_;
-  SharedIndex*
-      facs__pinhole_split_fixed_focal_fixed_point__args__principal_point__idx_shared_;
+  double* facs__pinhole_split_fixed_pose_fixed_principal_point__args__sensor_from_rig__data_;
+  SharedIndex* facs__pinhole_split_fixed_pose_fixed_principal_point__args__focal__idx_shared_;
+  SharedIndex* facs__pinhole_split_fixed_pose_fixed_principal_point__args__point__idx_shared_;
+  double* facs__pinhole_split_fixed_pose_fixed_principal_point__args__pixel__data_;
+  double* facs__pinhole_split_fixed_pose_fixed_principal_point__args__pose__data_;
+  double* facs__pinhole_split_fixed_pose_fixed_principal_point__args__principal_point__data_;
+  SharedIndex* facs__pinhole_split_fixed_focal_fixed_principal_point__args__pose__idx_shared_;
+  double* facs__pinhole_split_fixed_focal_fixed_principal_point__args__sensor_from_rig__data_;
+  SharedIndex* facs__pinhole_split_fixed_focal_fixed_principal_point__args__point__idx_shared_;
+  double* facs__pinhole_split_fixed_focal_fixed_principal_point__args__pixel__data_;
+  double* facs__pinhole_split_fixed_focal_fixed_principal_point__args__focal__data_;
+  double* facs__pinhole_split_fixed_focal_fixed_principal_point__args__principal_point__data_;
+  SharedIndex* facs__pinhole_split_fixed_focal_fixed_point__args__pose__idx_shared_;
+  double* facs__pinhole_split_fixed_focal_fixed_point__args__sensor_from_rig__data_;
+  SharedIndex* facs__pinhole_split_fixed_focal_fixed_point__args__principal_point__idx_shared_;
   double* facs__pinhole_split_fixed_focal_fixed_point__args__pixel__data_;
   double* facs__pinhole_split_fixed_focal_fixed_point__args__focal__data_;
   double* facs__pinhole_split_fixed_focal_fixed_point__args__point__data_;
-  SharedIndex*
-      facs__pinhole_split_fixed_principal_point_fixed_point__args__pose__idx_shared_;
-  double*
-      facs__pinhole_split_fixed_principal_point_fixed_point__args__sensor_from_rig__data_;
-  SharedIndex*
-      facs__pinhole_split_fixed_principal_point_fixed_point__args__focal__idx_shared_;
-  double*
-      facs__pinhole_split_fixed_principal_point_fixed_point__args__pixel__data_;
-  double*
-      facs__pinhole_split_fixed_principal_point_fixed_point__args__principal_point__data_;
-  double*
-      facs__pinhole_split_fixed_principal_point_fixed_point__args__point__data_;
+  SharedIndex* facs__pinhole_split_fixed_principal_point_fixed_point__args__pose__idx_shared_;
+  double* facs__pinhole_split_fixed_principal_point_fixed_point__args__sensor_from_rig__data_;
+  SharedIndex* facs__pinhole_split_fixed_principal_point_fixed_point__args__focal__idx_shared_;
+  double* facs__pinhole_split_fixed_principal_point_fixed_point__args__pixel__data_;
+  double* facs__pinhole_split_fixed_principal_point_fixed_point__args__principal_point__data_;
+  double* facs__pinhole_split_fixed_principal_point_fixed_point__args__point__data_;
   double*
       facs__pinhole_split_fixed_pose_fixed_focal_fixed_principal_point__args__sensor_from_rig__data_;
   SharedIndex*
       facs__pinhole_split_fixed_pose_fixed_focal_fixed_principal_point__args__point__idx_shared_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_focal_fixed_principal_point__args__pixel__data_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_focal_fixed_principal_point__args__pose__data_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_focal_fixed_principal_point__args__focal__data_;
+  double* facs__pinhole_split_fixed_pose_fixed_focal_fixed_principal_point__args__pixel__data_;
+  double* facs__pinhole_split_fixed_pose_fixed_focal_fixed_principal_point__args__pose__data_;
+  double* facs__pinhole_split_fixed_pose_fixed_focal_fixed_principal_point__args__focal__data_;
   double*
       facs__pinhole_split_fixed_pose_fixed_focal_fixed_principal_point__args__principal_point__data_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_focal_fixed_point__args__sensor_from_rig__data_;
+  double* facs__pinhole_split_fixed_pose_fixed_focal_fixed_point__args__sensor_from_rig__data_;
   SharedIndex*
       facs__pinhole_split_fixed_pose_fixed_focal_fixed_point__args__principal_point__idx_shared_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_focal_fixed_point__args__pixel__data_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_focal_fixed_point__args__pose__data_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_focal_fixed_point__args__focal__data_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_focal_fixed_point__args__point__data_;
+  double* facs__pinhole_split_fixed_pose_fixed_focal_fixed_point__args__pixel__data_;
+  double* facs__pinhole_split_fixed_pose_fixed_focal_fixed_point__args__pose__data_;
+  double* facs__pinhole_split_fixed_pose_fixed_focal_fixed_point__args__focal__data_;
+  double* facs__pinhole_split_fixed_pose_fixed_focal_fixed_point__args__point__data_;
   double*
       facs__pinhole_split_fixed_pose_fixed_principal_point_fixed_point__args__sensor_from_rig__data_;
   SharedIndex*
       facs__pinhole_split_fixed_pose_fixed_principal_point_fixed_point__args__focal__idx_shared_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_principal_point_fixed_point__args__pixel__data_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_principal_point_fixed_point__args__pose__data_;
+  double* facs__pinhole_split_fixed_pose_fixed_principal_point_fixed_point__args__pixel__data_;
+  double* facs__pinhole_split_fixed_pose_fixed_principal_point_fixed_point__args__pose__data_;
   double*
       facs__pinhole_split_fixed_pose_fixed_principal_point_fixed_point__args__principal_point__data_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_principal_point_fixed_point__args__point__data_;
+  double* facs__pinhole_split_fixed_pose_fixed_principal_point_fixed_point__args__point__data_;
   SharedIndex*
       facs__pinhole_split_fixed_focal_fixed_principal_point_fixed_point__args__pose__idx_shared_;
   double*
       facs__pinhole_split_fixed_focal_fixed_principal_point_fixed_point__args__sensor_from_rig__data_;
-  double*
-      facs__pinhole_split_fixed_focal_fixed_principal_point_fixed_point__args__pixel__data_;
-  double*
-      facs__pinhole_split_fixed_focal_fixed_principal_point_fixed_point__args__focal__data_;
+  double* facs__pinhole_split_fixed_focal_fixed_principal_point_fixed_point__args__pixel__data_;
+  double* facs__pinhole_split_fixed_focal_fixed_principal_point_fixed_point__args__focal__data_;
   double*
       facs__pinhole_split_fixed_focal_fixed_principal_point_fixed_point__args__principal_point__data_;
-  double*
-      facs__pinhole_split_fixed_focal_fixed_principal_point_fixed_point__args__point__data_;
+  double* facs__pinhole_split_fixed_focal_fixed_principal_point_fixed_point__args__point__data_;
   double* marker__scratch_inout_;
   double* facs__simple_radial__res_;
   double* facs__simple_radial_fixed_pose__res_;
@@ -4519,18 +3971,13 @@ class GraphSolver {
   double* facs__simple_radial_split_fixed_principal_point__res_;
   double* facs__simple_radial_split_fixed_pose_fixed_focal_and_extra__res_;
   double* facs__simple_radial_split_fixed_pose_fixed_principal_point__res_;
-  double*
-      facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point__res_;
+  double* facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point__res_;
   double* facs__simple_radial_split_fixed_focal_and_extra_fixed_point__res_;
   double* facs__simple_radial_split_fixed_principal_point_fixed_point__res_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_principal_point__res_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_point__res_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_principal_point_fixed_point__res_;
-  double*
-      facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point_fixed_point__res_;
+  double* facs__simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_principal_point__res_;
+  double* facs__simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_point__res_;
+  double* facs__simple_radial_split_fixed_pose_fixed_principal_point_fixed_point__res_;
+  double* facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point_fixed_point__res_;
   double* facs__pinhole_split_fixed_focal__res_;
   double* facs__pinhole_split_fixed_principal_point__res_;
   double* facs__pinhole_split_fixed_pose_fixed_focal__res_;
@@ -4538,13 +3985,10 @@ class GraphSolver {
   double* facs__pinhole_split_fixed_focal_fixed_principal_point__res_;
   double* facs__pinhole_split_fixed_focal_fixed_point__res_;
   double* facs__pinhole_split_fixed_principal_point_fixed_point__res_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_focal_fixed_principal_point__res_;
+  double* facs__pinhole_split_fixed_pose_fixed_focal_fixed_principal_point__res_;
   double* facs__pinhole_split_fixed_pose_fixed_focal_fixed_point__res_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_principal_point_fixed_point__res_;
-  double*
-      facs__pinhole_split_fixed_focal_fixed_principal_point_fixed_point__res_;
+  double* facs__pinhole_split_fixed_pose_fixed_principal_point_fixed_point__res_;
+  double* facs__pinhole_split_fixed_focal_fixed_principal_point_fixed_point__res_;
   double* facs__simple_radial__args__pose__jac_;
   double* facs__simple_radial__args__calib__jac_;
   double* facs__simple_radial__args__point__jac_;
@@ -4562,33 +4006,21 @@ class GraphSolver {
   double* facs__pinhole_fixed_point__args__calib__jac_;
   double* facs__pinhole_fixed_pose_fixed_point__args__calib__jac_;
   double* facs__simple_radial_split_fixed_focal_and_extra__args__pose__jac_;
-  double*
-      facs__simple_radial_split_fixed_focal_and_extra__args__principal_point__jac_;
+  double* facs__simple_radial_split_fixed_focal_and_extra__args__principal_point__jac_;
   double* facs__simple_radial_split_fixed_focal_and_extra__args__point__jac_;
   double* facs__simple_radial_split_fixed_principal_point__args__pose__jac_;
-  double*
-      facs__simple_radial_split_fixed_principal_point__args__focal_and_extra__jac_;
+  double* facs__simple_radial_split_fixed_principal_point__args__focal_and_extra__jac_;
   double* facs__simple_radial_split_fixed_principal_point__args__point__jac_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_focal_and_extra__args__principal_point__jac_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_focal_and_extra__args__point__jac_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_principal_point__args__focal_and_extra__jac_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_principal_point__args__point__jac_;
-  double*
-      facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point__args__pose__jac_;
-  double*
-      facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point__args__point__jac_;
-  double*
-      facs__simple_radial_split_fixed_focal_and_extra_fixed_point__args__pose__jac_;
-  double*
-      facs__simple_radial_split_fixed_focal_and_extra_fixed_point__args__principal_point__jac_;
-  double*
-      facs__simple_radial_split_fixed_principal_point_fixed_point__args__pose__jac_;
-  double*
-      facs__simple_radial_split_fixed_principal_point_fixed_point__args__focal_and_extra__jac_;
+  double* facs__simple_radial_split_fixed_pose_fixed_focal_and_extra__args__principal_point__jac_;
+  double* facs__simple_radial_split_fixed_pose_fixed_focal_and_extra__args__point__jac_;
+  double* facs__simple_radial_split_fixed_pose_fixed_principal_point__args__focal_and_extra__jac_;
+  double* facs__simple_radial_split_fixed_pose_fixed_principal_point__args__point__jac_;
+  double* facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point__args__pose__jac_;
+  double* facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point__args__point__jac_;
+  double* facs__simple_radial_split_fixed_focal_and_extra_fixed_point__args__pose__jac_;
+  double* facs__simple_radial_split_fixed_focal_and_extra_fixed_point__args__principal_point__jac_;
+  double* facs__simple_radial_split_fixed_principal_point_fixed_point__args__pose__jac_;
+  double* facs__simple_radial_split_fixed_principal_point_fixed_point__args__focal_and_extra__jac_;
   double*
       facs__simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_principal_point__args__point__jac_;
   double*
@@ -4603,32 +4035,20 @@ class GraphSolver {
   double* facs__pinhole_split_fixed_principal_point__args__pose__jac_;
   double* facs__pinhole_split_fixed_principal_point__args__focal__jac_;
   double* facs__pinhole_split_fixed_principal_point__args__point__jac_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_focal__args__principal_point__jac_;
+  double* facs__pinhole_split_fixed_pose_fixed_focal__args__principal_point__jac_;
   double* facs__pinhole_split_fixed_pose_fixed_focal__args__point__jac_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_principal_point__args__focal__jac_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_principal_point__args__point__jac_;
-  double*
-      facs__pinhole_split_fixed_focal_fixed_principal_point__args__pose__jac_;
-  double*
-      facs__pinhole_split_fixed_focal_fixed_principal_point__args__point__jac_;
+  double* facs__pinhole_split_fixed_pose_fixed_principal_point__args__focal__jac_;
+  double* facs__pinhole_split_fixed_pose_fixed_principal_point__args__point__jac_;
+  double* facs__pinhole_split_fixed_focal_fixed_principal_point__args__pose__jac_;
+  double* facs__pinhole_split_fixed_focal_fixed_principal_point__args__point__jac_;
   double* facs__pinhole_split_fixed_focal_fixed_point__args__pose__jac_;
-  double*
-      facs__pinhole_split_fixed_focal_fixed_point__args__principal_point__jac_;
-  double*
-      facs__pinhole_split_fixed_principal_point_fixed_point__args__pose__jac_;
-  double*
-      facs__pinhole_split_fixed_principal_point_fixed_point__args__focal__jac_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_focal_fixed_principal_point__args__point__jac_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_focal_fixed_point__args__principal_point__jac_;
-  double*
-      facs__pinhole_split_fixed_pose_fixed_principal_point_fixed_point__args__focal__jac_;
-  double*
-      facs__pinhole_split_fixed_focal_fixed_principal_point_fixed_point__args__pose__jac_;
+  double* facs__pinhole_split_fixed_focal_fixed_point__args__principal_point__jac_;
+  double* facs__pinhole_split_fixed_principal_point_fixed_point__args__pose__jac_;
+  double* facs__pinhole_split_fixed_principal_point_fixed_point__args__focal__jac_;
+  double* facs__pinhole_split_fixed_pose_fixed_focal_fixed_principal_point__args__point__jac_;
+  double* facs__pinhole_split_fixed_pose_fixed_focal_fixed_point__args__principal_point__jac_;
+  double* facs__pinhole_split_fixed_pose_fixed_principal_point_fixed_point__args__focal__jac_;
+  double* facs__pinhole_split_fixed_focal_fixed_principal_point_fixed_point__args__pose__jac_;
   double* nodes__PinholeCalib__z_;
   double* nodes__PinholeCalib__z_end__;
   double* nodes__PinholeFocal__z_;
@@ -4760,18 +4180,13 @@ class GraphSolver {
   double* facs__simple_radial_split_fixed_principal_point__jp_;
   double* facs__simple_radial_split_fixed_pose_fixed_focal_and_extra__jp_;
   double* facs__simple_radial_split_fixed_pose_fixed_principal_point__jp_;
-  double*
-      facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point__jp_;
+  double* facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point__jp_;
   double* facs__simple_radial_split_fixed_focal_and_extra_fixed_point__jp_;
   double* facs__simple_radial_split_fixed_principal_point_fixed_point__jp_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_principal_point__jp_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_point__jp_;
-  double*
-      facs__simple_radial_split_fixed_pose_fixed_principal_point_fixed_point__jp_;
-  double*
-      facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point_fixed_point__jp_;
+  double* facs__simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_principal_point__jp_;
+  double* facs__simple_radial_split_fixed_pose_fixed_focal_and_extra_fixed_point__jp_;
+  double* facs__simple_radial_split_fixed_pose_fixed_principal_point_fixed_point__jp_;
+  double* facs__simple_radial_split_fixed_focal_and_extra_fixed_principal_point_fixed_point__jp_;
   double* facs__pinhole_split_fixed_focal__jp_;
   double* facs__pinhole_split_fixed_principal_point__jp_;
   double* facs__pinhole_split_fixed_pose_fixed_focal__jp_;
@@ -4782,8 +4197,7 @@ class GraphSolver {
   double* facs__pinhole_split_fixed_pose_fixed_focal_fixed_principal_point__jp_;
   double* facs__pinhole_split_fixed_pose_fixed_focal_fixed_point__jp_;
   double* facs__pinhole_split_fixed_pose_fixed_principal_point_fixed_point__jp_;
-  double*
-      facs__pinhole_split_fixed_focal_fixed_principal_point_fixed_point__jp_;
+  double* facs__pinhole_split_fixed_focal_fixed_principal_point_fixed_point__jp_;
   double* marker__jp_end_;
   double* solver__current_diag_;
   double* solver__alpha_numerator_;

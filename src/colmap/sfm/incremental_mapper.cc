@@ -1,31 +1,4 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "colmap/sfm/incremental_mapper.h"
 
@@ -59,32 +32,17 @@ void SeedEstimatedInitialCameras(Reconstruction& reconstruction,
   }
 }
 
-size_t NumRegisteredPosePriors(const std::vector<PosePrior>& pose_priors,
-                               const BundleAdjustmentConfig& ba_config) {
-  size_t num_registered_pose_priors = 0;
-  for (const PosePrior& pose_prior : pose_priors) {
-    if (pose_prior.HasPosition() &&
-        pose_prior.corr_data_id.sensor_id.type == SensorType::CAMERA &&
-        ba_config.HasImage(pose_prior.corr_data_id.id)) {
-      ++num_registered_pose_priors;
-    }
-  }
-  return num_registered_pose_priors;
-}
-
 }  // namespace
 
 bool IncrementalMapper::Options::Check() const {
   CHECK_OPTION_GT(init_min_num_inliers, 0);
   CHECK_OPTION_GT(init_max_error, 0.0);
-  CHECK_OPTION_GE(init_max_forward_motion, 0.0);
-  CHECK_OPTION_LE(init_max_forward_motion, 1.0);
+  CHECK_OPTION_IN(init_max_forward_motion, 0.0, 1.0);
   CHECK_OPTION_GE(init_min_tri_angle, 0.0);
   CHECK_OPTION_GE(init_max_reg_trials, 1);
   CHECK_OPTION_GT(abs_pose_max_error, 0.0);
   CHECK_OPTION_GT(abs_pose_min_num_inliers, 0);
-  CHECK_OPTION_GE(abs_pose_min_inlier_ratio, 0.0);
-  CHECK_OPTION_LE(abs_pose_min_inlier_ratio, 1.0);
+  CHECK_OPTION_IN(abs_pose_min_inlier_ratio, 0.0, 1.0);
   CHECK_OPTION_GE(ba_local_num_images, 2);
   CHECK_OPTION_GE(ba_local_min_tri_angle, 0.0);
   CHECK_OPTION_GE(ba_global_ignore_redundant_points3D_min_coverage_gain, 0.0);
@@ -254,7 +212,7 @@ bool IncrementalMapper::RegisterNextImage(const Options& options,
     bool all_cameras_have_good_focal_length = true;
     for (const data_t& data_id : image.FramePtr()->ImageIds()) {
       const Image& frame_image = reconstruction_->Image(data_id.id);
-      if ((!frame_image.CameraPtr()->has_prior_focal_length &&
+      if ((!frame_image.CameraPtr()->HasPriorFocalLength() &&
            reg_stats_.num_reg_images_per_camera[frame_image.CameraId()] == 0) ||
           frame_image.CameraPtr()->HasBogusParams(
               options.min_focal_length_ratio,
@@ -374,7 +332,7 @@ bool IncrementalMapper::RegisterNextImage(const Options& options,
       if (camera.HasBogusParams(options.min_focal_length_ratio,
                                 options.max_focal_length_ratio,
                                 options.max_extra_param)) {
-        abs_pose_options.estimate_focal_length = !camera.has_prior_focal_length;
+        abs_pose_options.estimate_focal_length = !camera.HasPriorFocalLength();
         abs_pose_refinement_options.refine_focal_length = true;
         abs_pose_refinement_options.refine_extra_params = true;
       } else {
@@ -387,7 +345,7 @@ bool IncrementalMapper::RegisterNextImage(const Options& options,
       // been changed before but the image was filtered, so we explicitly reset
       // the camera parameters and try to re-estimate them.
       camera.params = database_cache_->Camera(image.CameraId()).params;
-      abs_pose_options.estimate_focal_length = !camera.has_prior_focal_length;
+      abs_pose_options.estimate_focal_length = !camera.HasPriorFocalLength();
       abs_pose_refinement_options.refine_focal_length = true;
       abs_pose_refinement_options.refine_extra_params = true;
     }
@@ -774,7 +732,7 @@ bool IncrementalMapper::RegisterNextStructureLessImage(const Options& options,
   BundleAdjustmentOptions abs_pose_refinement_options;
   if (abs_pose_refinement_options.ceres) {
     abs_pose_refinement_options.ceres->loss_function_type =
-        CeresBundleAdjustmentOptions::LossFunctionType::CAUCHY;
+        CeresLossFunctionType::CAUCHY;
     abs_pose_refinement_options.ceres->solver_options.logging_type =
         ceres::LoggingType::SILENT;
   }
@@ -1007,8 +965,6 @@ IncrementalMapper::AdjustLocalBundle(
   BundleAdjustmentConfig ba_config;
   FlatHashSet<image_t> image_ids;
   if (local_bundle.size() > 0) {
-    ba_config.FixGauge(BundleAdjustmentGauge::THREE_POINTS);
-
     // Insert the images of all local frames.
     const Image& image = reconstruction_->Image(image_id);
     FlatHashSet<frame_t> frame_ids;
@@ -1189,36 +1145,11 @@ bool IncrementalMapper::AdjustGlobalBundle(
     }
   }
 
-  const bool use_prior_position =
-      options.use_prior_position &&
-      NumRegisteredPosePriors(database_cache_->PosePriors(), ba_config) >= 3;
-
-  std::unique_ptr<BundleAdjuster> bundle_adjuster;
-  if (!use_prior_position) {
-    // Fixing the gauge with two cameras leads to a more stable optimization
-    // with fewer steps as compared to fixing three points.
-    // TODO(jsch): Investigate whether it is safe to not fix the gauge at all,
-    // as initial experiments show that it is even faster.
-
-    ba_config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
-    bundle_adjuster =
-        CreateDefaultBundleAdjuster(ba_options, ba_config, *reconstruction_);
-  } else {
-    PosePriorBundleAdjustmentOptions prior_options;
-    if (options.use_robust_loss_on_prior_position) {
-      prior_options.ceres->prior_position_loss_function_type =
-          CeresBundleAdjustmentOptions::LossFunctionType::CAUCHY;
-    }
-    prior_options.ceres->prior_position_loss_scale =
-        options.prior_position_loss_scale;
-    prior_options.alignment_ransac_options.random_seed = options.random_seed;
-    bundle_adjuster =
-        CreatePosePriorBundleAdjuster(custom_ba_options,
-                                      prior_options,
-                                      ba_config,
-                                      database_cache_->PosePriors(),
-                                      *reconstruction_);
-  }
+  std::unique_ptr<BundleAdjuster> bundle_adjuster =
+      CreateDefaultBundleAdjuster(custom_ba_options,
+                                  ba_config,
+                                  *reconstruction_,
+                                  {database_cache_->PosePriors()});
 
   // Optimize the redundant 3D points with all other parameters fixed.
   if (!is_small_reconstruction && options.ba_global_ignore_redundant_points3D) {
@@ -1288,7 +1219,7 @@ void IncrementalMapper::IterativeLocalRefinement(
     // Only use robust cost function for first iteration.
     if (custom_ba_options.ceres) {
       custom_ba_options.ceres->loss_function_type =
-          CeresBundleAdjustmentOptions::LossFunctionType::TRIVIAL;
+          CeresLossFunctionType::TRIVIAL;
     }
   }
   ClearModifiedPoints3D();
@@ -1317,7 +1248,7 @@ void IncrementalMapper::IterativeGlobalRefinement(
     if (ba_options.check_if_stopped && ba_options.check_if_stopped()) {
       break;
     }
-    if (normalize_reconstruction && !options.use_prior_position) {
+    if (normalize_reconstruction && !reconstruction_->HasMetricScale()) {
       // Normalize scene for numerical stability and
       // to avoid large scale changes in the viewer.
       reconstruction_->Normalize();

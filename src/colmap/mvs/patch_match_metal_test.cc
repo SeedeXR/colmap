@@ -34,6 +34,7 @@
 #include "colmap/mvs/model.h"
 #include "colmap/mvs/workspace.h"
 #include "colmap/sensor/bitmap.h"
+#include "colmap/util/file.h"
 #include "colmap/util/timer.h"
 
 #include <algorithm>
@@ -41,6 +42,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -75,8 +77,8 @@ Eigen::Matrix3f ReferenceHomography(const float ref_inv_K[4],
   K_src << src_K[0], 0.0f, src_K[1], 0.0f, src_K[2], src_K[3], 0.0f, 0.0f, 1.0f;
 
   const Eigen::Vector3f ray =
-      K_ref_inv * Eigen::Vector3f(static_cast<float>(col),
-                                  static_cast<float>(row), 1.0f);
+      K_ref_inv *
+      Eigen::Vector3f(static_cast<float>(col), static_cast<float>(row), 1.0f);
   const float dist = depth * normal.dot(ray);
   return K_src * (R + (T * normal.transpose()) / dist) * K_ref_inv;
 }
@@ -101,8 +103,8 @@ TEST(PatchMatchMetal, ComposeHomographyMatchesEigenReference) {
   }
 
   // Reference camera fx=fy=1000, cx=320, cy=240.
-  const float ref_inv_K[4] = {1.0f / 1000.0f, -320.0f / 1000.0f,
-                              1.0f / 1000.0f, -240.0f / 1000.0f};
+  const float ref_inv_K[4] = {
+      1.0f / 1000.0f, -320.0f / 1000.0f, 1.0f / 1000.0f, -240.0f / 1000.0f};
   // Source camera with slightly different intrinsics.
   const float src_K[4] = {1010.0f, 322.0f, 1005.0f, 238.0f};
 
@@ -145,15 +147,26 @@ TEST(PatchMatchMetal, ComposeHomographyMatchesEigenReference) {
   }
 
   std::vector<float> out_H(num * 9, 0.0f);
-  ASSERT_TRUE(ComposePlaneHomographiesMetal(ref_inv_K, src_K, src_R, src_T,
-                                            rows.data(), cols.data(),
-                                            depths.data(), normals.data(), num,
+  ASSERT_TRUE(ComposePlaneHomographiesMetal(ref_inv_K,
+                                            src_K,
+                                            src_R,
+                                            src_T,
+                                            rows.data(),
+                                            cols.data(),
+                                            depths.data(),
+                                            normals.data(),
+                                            num,
                                             out_H.data()));
 
   for (int i = 0; i < num; ++i) {
-    const Eigen::Matrix3f ref = ReferenceHomography(
-        ref_inv_K, src_K, R, T, hyps[i].row, hyps[i].col, hyps[i].depth,
-        hyps[i].normal);
+    const Eigen::Matrix3f ref = ReferenceHomography(ref_inv_K,
+                                                    src_K,
+                                                    R,
+                                                    T,
+                                                    hyps[i].row,
+                                                    hyps[i].col,
+                                                    hyps[i].depth,
+                                                    hyps[i].normal);
     ExpectClose(ref, out_H.data() + i * 9);
   }
 }
@@ -164,8 +177,8 @@ TEST(PatchMatchMetal, FrontoParallelIdentityWhenSameCamera) {
   }
   // Identical reference/source camera, identity rotation, zero translation:
   // the homography must be the identity (up to fp error), independent of depth.
-  const float ref_inv_K[4] = {1.0f / 800.0f, -400.0f / 800.0f, 1.0f / 800.0f,
-                              -300.0f / 800.0f};
+  const float ref_inv_K[4] = {
+      1.0f / 800.0f, -400.0f / 800.0f, 1.0f / 800.0f, -300.0f / 800.0f};
   const float src_K[4] = {800.0f, 400.0f, 800.0f, 300.0f};
   float src_R[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
   float src_T[3] = {0, 0, 0};
@@ -173,8 +186,8 @@ TEST(PatchMatchMetal, FrontoParallelIdentityWhenSameCamera) {
   float depths[1] = {4.2f};
   float normals[3] = {0.0f, 0.0f, -1.0f};
   float h[9] = {0};
-  ASSERT_TRUE(ComposePlaneHomographiesMetal(ref_inv_K, src_K, src_R, src_T,
-                                            rows, cols, depths, normals, 1, h));
+  ASSERT_TRUE(ComposePlaneHomographiesMetal(
+      ref_inv_K, src_K, src_R, src_T, rows, cols, depths, normals, 1, h));
   const float kIdentity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
   for (int i = 0; i < 9; ++i) {
     EXPECT_NEAR(h[i], kIdentity[i], 1e-4f) << "at index " << i;
@@ -187,9 +200,16 @@ TEST(PatchMatchMetal, ReturnsFalseForEmptyBatch) {
   float src_R[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
   float src_T[3] = {0, 0, 0};
   float out = 0.0f;
-  EXPECT_FALSE(ComposePlaneHomographiesMetal(ref_inv_K, src_K, src_R, src_T,
-                                            nullptr, nullptr, nullptr, nullptr,
-                                            0, &out));
+  EXPECT_FALSE(ComposePlaneHomographiesMetal(ref_inv_K,
+                                             src_K,
+                                             src_R,
+                                             src_T,
+                                             nullptr,
+                                             nullptr,
+                                             nullptr,
+                                             nullptr,
+                                             0,
+                                             &out));
 }
 
 // ---------------------------------------------------------------------------
@@ -214,9 +234,16 @@ std::vector<float> MakeTexture(int width, int height) {
 // Faithful CPU reference for the bilateral-weighted NCC cost (same math as the
 // MSL kernel and patch_match_cuda.cu's PhotoConsistencyCostComputer).
 float NCCCostCpuReference(const std::vector<float>& ref,
-                          const std::vector<float>& src, int W, int H, int wr,
-                          int ws, float sigma_spatial, float sigma_color,
-                          int crow, int ccol, const float* Hm) {
+                          const std::vector<float>& src,
+                          int W,
+                          int H,
+                          int wr,
+                          int ws,
+                          float sigma_spatial,
+                          float sigma_color,
+                          int crow,
+                          int ccol,
+                          const float* Hm) {
   auto pt = [&](const std::vector<float>& img, int c, int r) -> float {
     if (c < 0 || c >= W || r < 0 || r >= H) return 0.0f;
     return img[static_cast<size_t>(r) * W + c];
@@ -238,9 +265,9 @@ float NCCCostCpuReference(const std::vector<float>& ref,
       const int cc = ccol + dc, rr = crow + dr;
       const float rc = pt(ref, cc, rr);
       const float cd = center - rc;
-      const float w = std::exp(-static_cast<float>(dr * dr + dc * dc) *
-                                   spatial_norm -
-                               cd * cd * color_norm);
+      const float w =
+          std::exp(-static_cast<float>(dr * dr + dc * dc) * spatial_norm -
+                   cd * cd * color_norm);
       const float xs = Hm[0] * cc + Hm[1] * rr + Hm[2];
       const float ys = Hm[3] * cc + Hm[4] * rr + Hm[5];
       const float zs = Hm[6] * cc + Hm[7] * rr + Hm[8];
@@ -287,9 +314,19 @@ TEST(PatchMatchMetalNCC, IdentityHomographySamePatchIsZeroCost) {
   for (int i = 0; i < num; ++i)
     H_all.insert(H_all.end(), kIdentityH, kIdentityH + 9);
   std::vector<float> cost(num, -1.0f);
-  ASSERT_TRUE(ComputeNCCPhotometricCostMetal(
-      img.data(), img.data(), W, H, wr, ws, 3.0f, 0.2f, rows.data(),
-      cols.data(), H_all.data(), num, cost.data()));
+  ASSERT_TRUE(ComputeNCCPhotometricCostMetal(img.data(),
+                                             img.data(),
+                                             W,
+                                             H,
+                                             wr,
+                                             ws,
+                                             3.0f,
+                                             0.2f,
+                                             rows.data(),
+                                             cols.data(),
+                                             H_all.data(),
+                                             num,
+                                             cost.data()));
   for (int i = 0; i < num; ++i) {
     EXPECT_NEAR(cost[i], 0.0f, 1e-4f) << "pixel " << i;
   }
@@ -304,9 +341,19 @@ TEST(PatchMatchMetalNCC, ConstantPatchReturnsMaxCost) {
   const int rows[1] = {32}, cols[1] = {32};
   std::vector<float> H_all(kIdentityH, kIdentityH + 9);
   float cost = -1.0f;
-  ASSERT_TRUE(ComputeNCCPhotometricCostMetal(flat.data(), flat.data(), W, H, wr,
-                                             ws, 3.0f, 0.2f, rows, cols,
-                                             H_all.data(), 1, &cost));
+  ASSERT_TRUE(ComputeNCCPhotometricCostMetal(flat.data(),
+                                             flat.data(),
+                                             W,
+                                             H,
+                                             wr,
+                                             ws,
+                                             3.0f,
+                                             0.2f,
+                                             rows,
+                                             cols,
+                                             H_all.data(),
+                                             1,
+                                             &cost));
   // Zero variance -> kMaxCost.
   EXPECT_FLOAT_EQ(cost, 2.0f);
 }
@@ -321,8 +368,8 @@ TEST(PatchMatchMetalNCC, MatchesCpuReferenceForNonTrivialHomography) {
   const std::vector<float> src = MakeTexture(W, H);  // same content.
 
   // A mild projective warp (scale + skew + slight perspective).
-  const float Hm[9] = {1.02f, 0.03f,  1.5f, -0.01f, 0.99f,
-                       -2.0f, 1e-4f, 5e-5f, 1.0f};
+  const float Hm[9] = {
+      1.02f, 0.03f, 1.5f, -0.01f, 0.99f, -2.0f, 1e-4f, 5e-5f, 1.0f};
   const std::vector<int> rows = {35, 50, 60, 80};
   const std::vector<int> cols = {45, 70, 100, 120};
   const int num = static_cast<int>(rows.size());
@@ -330,14 +377,32 @@ TEST(PatchMatchMetalNCC, MatchesCpuReferenceForNonTrivialHomography) {
   for (int i = 0; i < num; ++i) H_all.insert(H_all.end(), Hm, Hm + 9);
 
   std::vector<float> cost(num, -1.0f);
-  ASSERT_TRUE(ComputeNCCPhotometricCostMetal(
-      ref.data(), src.data(), W, H, wr, ws, sigma_spatial, sigma_color,
-      rows.data(), cols.data(), H_all.data(), num, cost.data()));
+  ASSERT_TRUE(ComputeNCCPhotometricCostMetal(ref.data(),
+                                             src.data(),
+                                             W,
+                                             H,
+                                             wr,
+                                             ws,
+                                             sigma_spatial,
+                                             sigma_color,
+                                             rows.data(),
+                                             cols.data(),
+                                             H_all.data(),
+                                             num,
+                                             cost.data()));
 
   for (int i = 0; i < num; ++i) {
-    const float expected =
-        NCCCostCpuReference(ref, src, W, H, wr, ws, sigma_spatial, sigma_color,
-                            rows[i], cols[i], Hm);
+    const float expected = NCCCostCpuReference(ref,
+                                               src,
+                                               W,
+                                               H,
+                                               wr,
+                                               ws,
+                                               sigma_spatial,
+                                               sigma_color,
+                                               rows[i],
+                                               cols[i],
+                                               Hm);
     EXPECT_NEAR(cost[i], expected, 1e-4f) << "pixel " << i;
   }
 }
@@ -362,8 +427,8 @@ std::vector<float> MakeStereoTexture(int width, int height) {
   return img;
 }
 
-float SampleBilinearHost(const std::vector<float>& img, int W, int H, float x,
-                         float y) {
+float SampleBilinearHost(
+    const std::vector<float>& img, int W, int H, float x, float y) {
   auto pt = [&](int c, int r) -> float {
     if (c < 0 || c >= W || r < 0 || r >= H) return 0.0f;
     return img[static_cast<size_t>(r) * W + c];
@@ -380,7 +445,8 @@ float SampleBilinearHost(const std::vector<float>& img, int W, int H, float x,
 // Rectified stereo (R = I, T = (b, 0, 0)) viewing a fronto-parallel plane at
 // known depth d_gt. The induced homography reduces to a horizontal shift of
 // disparity = fx * b / d_gt, so the source image is the reference shifted right
-// by that disparity. The plane sweep must recover d_gt as the lowest-cost depth.
+// by that disparity. The plane sweep must recover d_gt as the lowest-cost
+// depth.
 TEST(PatchMatchMetalSweep, RecoversSyntheticGroundTruthDepth) {
   if (!IsPatchMatchMetalAvailable()) {
     GTEST_SKIP() << "Metal not available.";
@@ -392,7 +458,8 @@ TEST(PatchMatchMetalSweep, RecoversSyntheticGroundTruthDepth) {
   const float disp_gt = fx * baseline / d_gt;  // = 12.0 px
 
   const std::vector<float> ref = MakeStereoTexture(W, H);
-  // src(c, r) = ref(c - disp_gt, r): ref pixel (col) appears at (col + disp_gt).
+  // src(c, r) = ref(c - disp_gt, r): ref pixel (col) appears at (col +
+  // disp_gt).
   std::vector<float> src(static_cast<size_t>(W) * H);
   for (int r = 0; r < H; ++r) {
     for (int c = 0; c < W; ++c) {
@@ -408,8 +475,9 @@ TEST(PatchMatchMetalSweep, RecoversSyntheticGroundTruthDepth) {
   const float normal[3] = {0.0f, 0.0f, -1.0f};  // fronto-parallel.
 
   // Sweep depth over a range bracketing d_gt.
-  std::vector<float> depth_candidates;
   const int kNumDepths = 36;
+  std::vector<float> depth_candidates;
+  depth_candidates.reserve(kNumDepths);
   const float d_lo = 3.5f, d_hi = 7.0f;
   for (int i = 0; i < kNumDepths; ++i) {
     depth_candidates.push_back(d_lo + (d_hi - d_lo) * i / (kNumDepths - 1));
@@ -426,11 +494,26 @@ TEST(PatchMatchMetalSweep, RecoversSyntheticGroundTruthDepth) {
   const int num = static_cast<int>(rows.size());
   std::vector<float> out_depth(num, 0.0f), out_cost(num, 0.0f);
 
-  ASSERT_TRUE(PlaneSweepDepthMetal(
-      ref.data(), src.data(), W, H, ref_inv_K, src_K, src_R, src_T, normal,
-      depth_candidates.data(), kNumDepths, /*window_radius=*/5,
-      /*window_step=*/1, /*sigma_spatial=*/3.0f, /*sigma_color=*/0.2f,
-      rows.data(), cols.data(), num, out_depth.data(), out_cost.data()));
+  ASSERT_TRUE(PlaneSweepDepthMetal(ref.data(),
+                                   src.data(),
+                                   W,
+                                   H,
+                                   ref_inv_K,
+                                   src_K,
+                                   src_R,
+                                   src_T,
+                                   normal,
+                                   depth_candidates.data(),
+                                   kNumDepths,
+                                   /*window_radius=*/5,
+                                   /*window_step=*/1,
+                                   /*sigma_spatial=*/3.0f,
+                                   /*sigma_color=*/0.2f,
+                                   rows.data(),
+                                   cols.data(),
+                                   num,
+                                   out_depth.data(),
+                                   out_cost.data()));
 
   // Most pixels should recover d_gt within ~half the search resolution; the
   // median error must be small. (A few low-texture pixels may miss.)
@@ -486,17 +569,47 @@ TEST(PatchMatchMetalHypothesis, FusedCostMatchesSeparateComposeAndNcc) {
   }
 
   std::vector<float> Hmat(num * 9), cost_separate(num), cost_fused(num);
-  ASSERT_TRUE(ComposePlaneHomographiesMetal(ref_inv_K, src_K, src_R, src_T,
-                                            rows.data(), cols.data(),
-                                            depths.data(), normals.data(), num,
+  ASSERT_TRUE(ComposePlaneHomographiesMetal(ref_inv_K,
+                                            src_K,
+                                            src_R,
+                                            src_T,
+                                            rows.data(),
+                                            cols.data(),
+                                            depths.data(),
+                                            normals.data(),
+                                            num,
                                             Hmat.data()));
-  ASSERT_TRUE(ComputeNCCPhotometricCostMetal(
-      ref.data(), src.data(), W, Ht, wr, ws, ss, sc, rows.data(), cols.data(),
-      Hmat.data(), num, cost_separate.data()));
-  ASSERT_TRUE(EvaluateHypothesisCostMetal(
-      ref.data(), src.data(), W, Ht, ref_inv_K, src_K, src_R, src_T, wr, ws, ss,
-      sc, rows.data(), cols.data(), depths.data(), normals.data(), num,
-      cost_fused.data()));
+  ASSERT_TRUE(ComputeNCCPhotometricCostMetal(ref.data(),
+                                             src.data(),
+                                             W,
+                                             Ht,
+                                             wr,
+                                             ws,
+                                             ss,
+                                             sc,
+                                             rows.data(),
+                                             cols.data(),
+                                             Hmat.data(),
+                                             num,
+                                             cost_separate.data()));
+  ASSERT_TRUE(EvaluateHypothesisCostMetal(ref.data(),
+                                          src.data(),
+                                          W,
+                                          Ht,
+                                          ref_inv_K,
+                                          src_K,
+                                          src_R,
+                                          src_T,
+                                          wr,
+                                          ws,
+                                          ss,
+                                          sc,
+                                          rows.data(),
+                                          cols.data(),
+                                          depths.data(),
+                                          normals.data(),
+                                          num,
+                                          cost_fused.data()));
   for (int i = 0; i < num; ++i) {
     EXPECT_NEAR(cost_fused[i], cost_separate[i], 1e-5f) << "pixel " << i;
   }
@@ -521,7 +634,8 @@ TEST(PatchMatchMetalMultiView, BestKAggregationIsRobust) {
     std::vector<float> s(static_cast<size_t>(W) * Ht);
     for (int r = 0; r < Ht; ++r)
       for (int c = 0; c < W; ++c)
-        s[static_cast<size_t>(r) * W + c] = SampleBilinearHost(ref, W, Ht, c - disp, r);
+        s[static_cast<size_t>(r) * W + c] =
+            SampleBilinearHost(ref, W, Ht, c - disp, r);
     return s;
   };
   const float b0 = 0.15f, b1 = -0.12f;
@@ -540,7 +654,8 @@ TEST(PatchMatchMetalMultiView, BestKAggregationIsRobust) {
                            0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1};
   const float src_T[9] = {b0, 0, 0, b1, 0, 0, 0.2f, 0, 0};
 
-  // One central pixel; sweep depth and confirm the best-2-of-3 cost dips at d_gt.
+  // One central pixel; sweep depth and confirm the best-2-of-3 cost dips at
+  // d_gt.
   const int rows[1] = {40}, cols[1] = {90};
   const float normal[3] = {0, 0, -1};
   float best_cost = 1e9f, best_depth = -1.0f;
@@ -548,10 +663,26 @@ TEST(PatchMatchMetalMultiView, BestKAggregationIsRobust) {
     const float d = 3.0f + (7.0f - 3.0f) * i / 40.0f;
     const float depths[1] = {d};
     float cost = -1.0f;
-    ASSERT_TRUE(EvaluateHypothesisCostMultiViewMetal(
-        ref.data(), src_imgs.data(), /*num_src=*/3, W, Ht, ref_inv_K, src_K,
-        src_R, src_T, /*best_k=*/2, /*window_radius=*/5, /*window_step=*/1,
-        3.0f, 0.2f, rows, cols, depths, normal, 1, &cost));
+    ASSERT_TRUE(EvaluateHypothesisCostMultiViewMetal(ref.data(),
+                                                     src_imgs.data(),
+                                                     /*num_src=*/3,
+                                                     W,
+                                                     Ht,
+                                                     ref_inv_K,
+                                                     src_K,
+                                                     src_R,
+                                                     src_T,
+                                                     /*best_k=*/2,
+                                                     /*window_radius=*/5,
+                                                     /*window_step=*/1,
+                                                     3.0f,
+                                                     0.2f,
+                                                     rows,
+                                                     cols,
+                                                     depths,
+                                                     normal,
+                                                     1,
+                                                     &cost));
     if (cost < best_cost) {
       best_cost = cost;
       best_depth = d;
@@ -562,8 +693,8 @@ TEST(PatchMatchMetalMultiView, BestKAggregationIsRobust) {
   EXPECT_NEAR(best_depth, d_gt, 0.25f);
 }
 
-// The optimizer must recover a fronto-parallel ground-truth plane's depth from a
-// poor (too-near) initialization, via propagation + depth refinement.
+// The optimizer must recover a fronto-parallel ground-truth plane's depth from
+// a poor (too-near) initialization, via propagation + depth refinement.
 TEST(PatchMatchMetalOptimizer, RecoversFrontoParallelDepthFromPoorInit) {
   if (!IsPatchMatchMetalAvailable()) {
     GTEST_SKIP() << "Metal not available.";
@@ -594,11 +725,23 @@ TEST(PatchMatchMetalOptimizer, RecoversFrontoParallelDepthFromPoorInit) {
     normal[3 * i + 2] = -1.0f;
   }
 
-  ASSERT_TRUE(RunPatchMatchOptimizerMetal(
-      ref.data(), src.data(), W, H, ref_inv_K, src_K, src_R, src_T,
-      /*window_radius=*/5, /*window_step=*/1, /*sigma_spatial=*/3.0f,
-      /*sigma_color=*/0.2f, /*depth_min=*/2.5f, /*depth_max=*/8.0f,
-      /*num_iterations=*/24, depth.data(), normal.data()));
+  ASSERT_TRUE(RunPatchMatchOptimizerMetal(ref.data(),
+                                          src.data(),
+                                          W,
+                                          H,
+                                          ref_inv_K,
+                                          src_K,
+                                          src_R,
+                                          src_T,
+                                          /*window_radius=*/5,
+                                          /*window_step=*/1,
+                                          /*sigma_spatial=*/3.0f,
+                                          /*sigma_color=*/0.2f,
+                                          /*depth_min=*/2.5f,
+                                          /*depth_max=*/8.0f,
+                                          /*num_iterations=*/24,
+                                          depth.data(),
+                                          normal.data()));
 
   // Check recovered depth on interior, textured pixels.
   std::vector<float> errors;
@@ -627,7 +770,8 @@ TEST(PatchMatchMetalOptimizer, MultiViewRecoversDepthFromPoorInit) {
     std::vector<float> s(static_cast<size_t>(W) * Ht);
     for (int r = 0; r < Ht; ++r)
       for (int c = 0; c < W; ++c)
-        s[static_cast<size_t>(r) * W + c] = SampleBilinearHost(ref, W, Ht, c - disp, r);
+        s[static_cast<size_t>(r) * W + c] =
+            SampleBilinearHost(ref, W, Ht, c - disp, r);
     return s;
   };
   const float b0 = 0.15f, b1 = -0.12f;
@@ -637,7 +781,8 @@ TEST(PatchMatchMetalOptimizer, MultiViewRecoversDepthFromPoorInit) {
   src_imgs.insert(src_imgs.end(), s0.begin(), s0.end());
   src_imgs.insert(src_imgs.end(), s1.begin(), s1.end());
   const float src_K[8] = {fx, cx, fy, cy, fx, cx, fy, cy};
-  const float src_R[18] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1};
+  const float src_R[18] = {
+      1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1};
   const float src_T[6] = {b0, 0, 0, b1, 0, 0};
 
   const size_t N = static_cast<size_t>(W) * Ht;
@@ -645,11 +790,25 @@ TEST(PatchMatchMetalOptimizer, MultiViewRecoversDepthFromPoorInit) {
   for (size_t i = 0; i < N; ++i) {
     normal[3 * i + 2] = -1.0f;
   }
-  ASSERT_TRUE(RunPatchMatchMultiViewOptimizerMetal(
-      ref.data(), src_imgs.data(), /*num_src=*/2, W, Ht, ref_inv_K, src_K,
-      src_R, src_T, /*best_k=*/2, /*window_radius=*/5, /*window_step=*/1, 3.0f,
-      0.2f, /*depth_min=*/2.5f, /*depth_max=*/8.0f, /*num_iterations=*/24,
-      depth.data(), normal.data()));
+  ASSERT_TRUE(RunPatchMatchMultiViewOptimizerMetal(ref.data(),
+                                                   src_imgs.data(),
+                                                   /*num_src=*/2,
+                                                   W,
+                                                   Ht,
+                                                   ref_inv_K,
+                                                   src_K,
+                                                   src_R,
+                                                   src_T,
+                                                   /*best_k=*/2,
+                                                   /*window_radius=*/5,
+                                                   /*window_step=*/1,
+                                                   3.0f,
+                                                   0.2f,
+                                                   /*depth_min=*/2.5f,
+                                                   /*depth_max=*/8.0f,
+                                                   /*num_iterations=*/24,
+                                                   depth.data(),
+                                                   normal.data()));
   std::vector<float> errors;
   for (int r = 25; r <= 45; r += 4)
     for (int c = 40; c <= 120; c += 8)
@@ -658,8 +817,9 @@ TEST(PatchMatchMetalOptimizer, MultiViewRecoversDepthFromPoorInit) {
   EXPECT_LT(errors[errors.size() / 2], 0.4f) << "multi-view optimizer failed";
 }
 
-// The optimizer's stochastic restarts use a fixed seed, so identical inputs must
-// give bit-identical outputs (reproducibility -- important for regression tests).
+// The optimizer's stochastic restarts use a fixed seed, so identical inputs
+// must give bit-identical outputs (reproducibility -- important for regression
+// tests).
 TEST(PatchMatchMetalOptimizer, IsReproducible) {
   if (!IsPatchMatchMetalAvailable()) {
     GTEST_SKIP() << "Metal not available.";
@@ -671,7 +831,8 @@ TEST(PatchMatchMetalOptimizer, IsReproducible) {
   std::vector<float> src(static_cast<size_t>(W) * Ht);
   for (int r = 0; r < Ht; ++r)
     for (int c = 0; c < W; ++c)
-      src[static_cast<size_t>(r) * W + c] = SampleBilinearHost(ref, W, Ht, c - disp, r);
+      src[static_cast<size_t>(r) * W + c] =
+          SampleBilinearHost(ref, W, Ht, c - disp, r);
   const float ref_inv_K[4] = {1.0f / fx, -cx / fx, 1.0f / fy, -cy / fy};
   const float src_K[4] = {fx, cx, fy, cy};
   const float src_R[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
@@ -682,9 +843,23 @@ TEST(PatchMatchMetalOptimizer, IsReproducible) {
     d.assign(N, 3.0f);
     n.assign(3 * N, 0.0f);
     for (size_t i = 0; i < N; ++i) n[3 * i + 2] = -1.0f;
-    ASSERT_TRUE(RunPatchMatchOptimizerMetal(
-        ref.data(), src.data(), W, Ht, ref_inv_K, src_K, src_R, src_T, 5, 1,
-        3.0f, 0.2f, 2.5f, 8.0f, 12, d.data(), n.data()));
+    ASSERT_TRUE(RunPatchMatchOptimizerMetal(ref.data(),
+                                            src.data(),
+                                            W,
+                                            Ht,
+                                            ref_inv_K,
+                                            src_K,
+                                            src_R,
+                                            src_T,
+                                            5,
+                                            1,
+                                            3.0f,
+                                            0.2f,
+                                            2.5f,
+                                            8.0f,
+                                            12,
+                                            d.data(),
+                                            n.data()));
   };
   std::vector<float> d1, n1, d2, n2;
   run(d1, n1);
@@ -693,10 +868,10 @@ TEST(PatchMatchMetalOptimizer, IsReproducible) {
   EXPECT_EQ(n1, n2);
 }
 
-// Geometric consistency: a fronto-parallel plane at d_gt seen by a reference and
-// a source camera. The source depth map is the plane's true source-frame depth.
-// The geom cost (forward-backward reprojection error) must be ~0 at d_gt and
-// grow for wrong depths.
+// Geometric consistency: a fronto-parallel plane at d_gt seen by a reference
+// and a source camera. The source depth map is the plane's true source-frame
+// depth. The geom cost (forward-backward reprojection error) must be ~0 at d_gt
+// and grow for wrong depths.
 TEST(PatchMatchMetalGeom, ConsistentDepthHasLowReprojectionError) {
   if (!IsPatchMatchMetalAvailable()) {
     GTEST_SKIP() << "Metal not available.";
@@ -731,7 +906,8 @@ TEST(PatchMatchMetalGeom, ConsistentDepthHasLowReprojectionError) {
     }
 
   // Source depth map: source-frame depth of the plane (z_ref = d_gt) at each
-  // source pixel. Ray dir = Ks^-1 [u, v, 1]; t solves (R^T(t*dir - T))_z = d_gt.
+  // source pixel. Ray dir = Ks^-1 [u, v, 1]; t solves (R^T(t*dir - T))_z =
+  // d_gt.
   const Eigen::Vector3f r2 = R.col(2);  // third column = R^T's third row.
   std::vector<float> src_depth(static_cast<size_t>(W) * Ht, 0.0f);
   for (int v = 0; v < Ht; ++v) {
@@ -749,9 +925,20 @@ TEST(PatchMatchMetalGeom, ConsistentDepthHasLowReprojectionError) {
     const float d = 3.0f + (7.0f - 3.0f) * i / 40.0f;
     const float depths[1] = {d};
     float cost = -1.0f;
-    ASSERT_TRUE(ComputeGeomConsistencyCostMetal(
-        W, Ht, ref_inv_K, ref_K, src_P, src_inv_P, src_depth.data(),
-        /*num_src=*/1, /*max_cost=*/5.0f, rows, cols, depths, 1, &cost));
+    ASSERT_TRUE(ComputeGeomConsistencyCostMetal(W,
+                                                Ht,
+                                                ref_inv_K,
+                                                ref_K,
+                                                src_P,
+                                                src_inv_P,
+                                                src_depth.data(),
+                                                /*num_src=*/1,
+                                                /*max_cost=*/5.0f,
+                                                rows,
+                                                cols,
+                                                depths,
+                                                1,
+                                                &cost));
     if (std::abs(d - d_gt) < 1e-3f) cost_at_gt = cost;
     if (cost < best_cost) {
       best_cost = cost;
@@ -765,8 +952,8 @@ TEST(PatchMatchMetalGeom, ConsistentDepthHasLowReprojectionError) {
 // The fused multi-source count kernel (ComputeGeomConsistencyCountMetal) must
 // agree, per pixel, with summing the single-source cost kernel's consistency
 // verdicts -- the exact equivalence the controller relies on when it replaces
-// the per-source dispatch loop with one fused dispatch. Uses two sources, one of
-// which is invalid (zero depth map), so the per-source verdicts differ.
+// the per-source dispatch loop with one fused dispatch. Uses two sources, one
+// of which is invalid (zero depth map), so the per-source verdicts differ.
 TEST(PatchMatchMetalGeom, FusedCountMatchesPerSourceVerdicts) {
   if (!IsPatchMatchMetalAvailable()) {
     GTEST_SKIP() << "Metal not available.";
@@ -827,20 +1014,39 @@ TEST(PatchMatchMetalGeom, FusedCountMatchesPerSourceVerdicts) {
   std::vector<int> expected(num, 0);
   for (int s = 0; s < 2; ++s) {
     std::vector<float> cost(num, -1.0f);
-    ASSERT_TRUE(ComputeGeomConsistencyCostMetal(
-        W, Ht, ref_inv_K, ref_K, src_P.data() + s * 12,
-        src_inv_P.data() + s * 12, src_depths.data() + s * plane,
-        /*num_src=*/1, cap, rows.data(), cols.data(), depths.data(), num,
-        cost.data()));
+    ASSERT_TRUE(ComputeGeomConsistencyCostMetal(W,
+                                                Ht,
+                                                ref_inv_K,
+                                                ref_K,
+                                                src_P.data() + s * 12,
+                                                src_inv_P.data() + s * 12,
+                                                src_depths.data() + s * plane,
+                                                /*num_src=*/1,
+                                                cap,
+                                                rows.data(),
+                                                cols.data(),
+                                                depths.data(),
+                                                num,
+                                                cost.data()));
     for (int p = 0; p < num; ++p)
       if (cost[p] <= keep_max) ++expected[p];
   }
 
   std::vector<int> count(num, -1);
-  ASSERT_TRUE(ComputeGeomConsistencyCountMetal(
-      W, Ht, ref_inv_K, ref_K, src_P.data(), src_inv_P.data(),
-      src_depths.data(), /*num_src=*/2, keep_max, rows.data(), cols.data(),
-      depths.data(), num, count.data()));
+  ASSERT_TRUE(ComputeGeomConsistencyCountMetal(W,
+                                               Ht,
+                                               ref_inv_K,
+                                               ref_K,
+                                               src_P.data(),
+                                               src_inv_P.data(),
+                                               src_depths.data(),
+                                               /*num_src=*/2,
+                                               keep_max,
+                                               rows.data(),
+                                               cols.data(),
+                                               depths.data(),
+                                               num,
+                                               count.data()));
 
   int max_seen = 0;
   for (int p = 0; p < num; ++p) {
@@ -851,9 +1057,10 @@ TEST(PatchMatchMetalGeom, FusedCountMatchesPerSourceVerdicts) {
 }
 
 // Integration bridge: cameras given in COLMAP world->cam convention. Both share
-// the same rotation Q (so the reference->source relative rotation must cancel to
-// identity) and differ by a horizontal baseline, giving pure disparity. The
-// bridge must derive the relative pose via ComputeRelativePose and recover depth.
+// the same rotation Q (so the reference->source relative rotation must cancel
+// to identity) and differ by a horizontal baseline, giving pure disparity. The
+// bridge must derive the relative pose via ComputeRelativePose and recover
+// depth.
 TEST(PatchMatchMetalBridge, RecoversDepthFromWorldToCamPoses) {
   if (!IsPatchMatchMetalAvailable()) {
     GTEST_SKIP() << "Metal not available.";
@@ -867,7 +1074,8 @@ TEST(PatchMatchMetalBridge, RecoversDepthFromWorldToCamPoses) {
   std::vector<float> src(static_cast<size_t>(W) * Ht);
   for (int r = 0; r < Ht; ++r)
     for (int c = 0; c < W; ++c)
-      src[static_cast<size_t>(r) * W + c] = SampleBilinearHost(ref, W, Ht, c - disp, r);
+      src[static_cast<size_t>(r) * W + c] =
+          SampleBilinearHost(ref, W, Ht, c - disp, r);
 
   const float K9[9] = {fx, 0, cx, 0, fy, cy, 0, 0, 1};
   // Shared (non-identity) world->cam rotation for both cameras.
@@ -877,17 +1085,35 @@ TEST(PatchMatchMetalBridge, RecoversDepthFromWorldToCamPoses) {
   float Q9[9];
   for (int r = 0; r < 3; ++r)
     for (int c = 0; c < 3; ++c) Q9[r * 3 + c] = Q(r, c);
-  // Equal rotations -> relative R = Q Q^T = I; T_rel = T_src - T_ref = (tx,0,0).
+  // Equal rotations -> relative R = Q Q^T = I; T_rel = T_src - T_ref =
+  // (tx,0,0).
   const float ref_T[3] = {0.10f, 0.05f, 0.0f};
   const float src_T[3] = {0.10f + tx, 0.05f, 0.0f};
 
   const size_t N = static_cast<size_t>(W) * Ht;
   std::vector<float> depth(N), normal(3 * N);
-  ASSERT_TRUE(EstimateDepthMapMetalFromArrays(
-      W, Ht, ref.data(), K9, Q9, ref_T, /*num_src=*/1, src.data(), K9, Q9,
-      src_T, /*best_k=*/1, /*window_radius=*/5, /*window_step=*/1, 3.0f, 0.2f,
-      /*depth_min=*/2.5f, /*depth_max=*/8.0f, /*num_iterations=*/24,
-      /*filter_min_ncc=*/0.0f, depth.data(), normal.data()));
+  ASSERT_TRUE(EstimateDepthMapMetalFromArrays(W,
+                                              Ht,
+                                              ref.data(),
+                                              K9,
+                                              Q9,
+                                              ref_T,
+                                              /*num_src=*/1,
+                                              src.data(),
+                                              K9,
+                                              Q9,
+                                              src_T,
+                                              /*best_k=*/1,
+                                              /*window_radius=*/5,
+                                              /*window_step=*/1,
+                                              3.0f,
+                                              0.2f,
+                                              /*depth_min=*/2.5f,
+                                              /*depth_max=*/8.0f,
+                                              /*num_iterations=*/24,
+                                              /*filter_min_ncc=*/0.0f,
+                                              depth.data(),
+                                              normal.data()));
 
   std::vector<float> errors;
   for (int r = 25; r <= 45; r += 4)
@@ -906,7 +1132,9 @@ TEST(PatchMatchMetalRealData, SouthBuildingDepthMap) {
   if (!IsPatchMatchMetalAvailable()) {
     GTEST_SKIP() << "Metal not available.";
   }
-  const char* ws = std::getenv("COLMAP_DENSE_WORKSPACE");
+  const std::optional<std::string> ws_opt =
+      GetEnvSafe("COLMAP_DENSE_WORKSPACE");
+  const char* ws = ws_opt ? ws_opt->c_str() : nullptr;
   if (ws == nullptr) {
     GTEST_SKIP() << "set COLMAP_DENSE_WORKSPACE to run the real-data test.";
   }
@@ -920,8 +1148,8 @@ TEST(PatchMatchMetalRealData, SouthBuildingDepthMap) {
   CachedWorkspace workspace(opts);  // loads bitmaps on demand.
   const Model& model = workspace.GetModel();
 
-  const char* ref_env = std::getenv("COLMAP_REF_IMAGE");
-  const std::string ref_name = ref_env ? ref_env : "P1180141.JPG";
+  const std::string ref_name =
+      GetEnvSafe("COLMAP_REF_IMAGE").value_or("P1180141.JPG");
   const int ref_idx = model.GetImageIdx(ref_name);
   ASSERT_GE(ref_idx, 0) << "reference image not in model: " << ref_name;
 
@@ -965,21 +1193,40 @@ TEST(PatchMatchMetalRealData, SouthBuildingDepthMap) {
   }
   ASSERT_GT(num_src, 0);
 
-  const char* iters_env = std::getenv("COLMAP_ITERS");
+  const std::optional<std::string> iters_env_opt = GetEnvSafe("COLMAP_ITERS");
+  const char* iters_env = iters_env_opt ? iters_env_opt->c_str() : nullptr;
   const int iters = iters_env ? std::atoi(iters_env) : 5;
-  const char* filt_env = std::getenv("COLMAP_FILTER_MIN_NCC");
+  const std::optional<std::string> filt_env_opt =
+      GetEnvSafe("COLMAP_FILTER_MIN_NCC");
+  const char* filt_env = filt_env_opt ? filt_env_opt->c_str() : nullptr;
   const float filter_min_ncc = filt_env ? std::atof(filt_env) : 0.0f;
   std::vector<float> depth(static_cast<size_t>(W) * H);
   std::vector<float> normal(static_cast<size_t>(W) * H * 3);
 
   Timer timer;
   timer.Start();
-  ASSERT_TRUE(EstimateDepthMapMetalFromArrays(
-      W, H, ref_gray.data(), ref_img.GetK(), ref_img.GetR(), ref_img.GetT(),
-      num_src, src_gray.data(), src_K9.data(), src_R9.data(), src_T3.data(),
-      /*best_k=*/(num_src + 1) / 2, /*window_radius=*/5, /*window_step=*/1,
-      /*sigma_spatial=*/3.0f, /*sigma_color=*/0.2f, dmin, dmax, iters,
-      filter_min_ncc, depth.data(), normal.data()));
+  ASSERT_TRUE(EstimateDepthMapMetalFromArrays(W,
+                                              H,
+                                              ref_gray.data(),
+                                              ref_img.GetK(),
+                                              ref_img.GetR(),
+                                              ref_img.GetT(),
+                                              num_src,
+                                              src_gray.data(),
+                                              src_K9.data(),
+                                              src_R9.data(),
+                                              src_T3.data(),
+                                              /*best_k=*/(num_src + 1) / 2,
+                                              /*window_radius=*/5,
+                                              /*window_step=*/1,
+                                              /*sigma_spatial=*/3.0f,
+                                              /*sigma_color=*/0.2f,
+                                              dmin,
+                                              dmax,
+                                              iters,
+                                              filter_min_ncc,
+                                              depth.data(),
+                                              normal.data()));
   const double secs = timer.ElapsedSeconds();
 
   size_t valid = 0;
@@ -988,10 +1235,18 @@ TEST(PatchMatchMetalRealData, SouthBuildingDepthMap) {
   std::printf(
       "[real-data] %s  %dx%d  num_src=%d  iters=%d  depth_range=[%.2f,%.2f]  "
       "wall=%.1fs  in-range=%.1f%%\n",
-      ref_name.c_str(), W, H, num_src, iters, dmin, dmax, secs,
+      ref_name.c_str(),
+      W,
+      H,
+      num_src,
+      iters,
+      dmin,
+      dmax,
+      secs,
       100.0 * valid / depth.size());
 
-  const char* out = std::getenv("COLMAP_OUT_DEPTH");
+  const std::optional<std::string> out_opt = GetEnvSafe("COLMAP_OUT_DEPTH");
+  const char* out = out_opt ? out_opt->c_str() : nullptr;
   if (out != nullptr) {
     DepthMap dm(W, H, dmin, dmax);
     for (int r = 0; r < H; ++r)
@@ -1032,10 +1287,14 @@ std::vector<float> ReadColmapArray(const std::string& path, int& W, int& H) {
   return data;
 }
 
-// Build P = K*[R|T] and inv_P = [R^T K^-1 | -R^T T] (row-major 3x4) for the geom
-// kernel, from source intrinsics K9 and the reference->source relative pose.
-void BuildPInvP(const float K9[9], const float Rrel[9], const float Trel[3],
-                float P[12], float invP[12]) {
+// Build P = K*[R|T] and inv_P = [R^T K^-1 | -R^T T] (row-major 3x4) for the
+// geom kernel, from source intrinsics K9 and the reference->source relative
+// pose.
+void BuildPInvP(const float K9[9],
+                const float Rrel[9],
+                const float Trel[3],
+                float P[12],
+                float invP[12]) {
   const Eigen::Map<const Eigen::Matrix<float, 3, 3, Eigen::RowMajor>> K(K9);
   const Eigen::Map<const Eigen::Matrix<float, 3, 3, Eigen::RowMajor>> R(Rrel);
   const Eigen::Map<const Eigen::Vector3f> T(Trel);
@@ -1065,8 +1324,12 @@ TEST(PatchMatchMetalRealData, GeomConsistencyShrinksOutliers) {
   if (!IsPatchMatchMetalAvailable()) {
     GTEST_SKIP() << "Metal not available.";
   }
-  const char* ws = std::getenv("COLMAP_DENSE_WORKSPACE");
-  const char* gold_dir = std::getenv("COLMAP_GOLDEN_DEPTH_DIR");
+  const std::optional<std::string> ws_opt =
+      GetEnvSafe("COLMAP_DENSE_WORKSPACE");
+  const char* ws = ws_opt ? ws_opt->c_str() : nullptr;
+  const std::optional<std::string> gold_dir_opt =
+      GetEnvSafe("COLMAP_GOLDEN_DEPTH_DIR");
+  const char* gold_dir = gold_dir_opt ? gold_dir_opt->c_str() : nullptr;
   if (ws == nullptr || gold_dir == nullptr) {
     GTEST_SKIP() << "set COLMAP_DENSE_WORKSPACE and COLMAP_GOLDEN_DEPTH_DIR.";
   }
@@ -1083,7 +1346,8 @@ TEST(PatchMatchMetalRealData, GeomConsistencyShrinksOutliers) {
   const int num_src = 4;
   const auto overlap = model.GetMaxOverlappingImages(num_src, 1.0);
   const auto ranges = model.ComputeDepthRanges();
-  const char* iters_env = std::getenv("COLMAP_ITERS");
+  const std::optional<std::string> iters_env_opt = GetEnvSafe("COLMAP_ITERS");
+  const char* iters_env = iters_env_opt ? iters_env_opt->c_str() : nullptr;
   const int iters = iters_env ? std::atoi(iters_env) : 8;
 
   int W = 0, Hh = 0;
@@ -1123,18 +1387,34 @@ TEST(PatchMatchMetalRealData, GeomConsistencyShrinksOutliers) {
     std::vector<float> depth(static_cast<size_t>(W) * Hh);
     std::vector<float> normal(static_cast<size_t>(W) * Hh * 3);
     const Image& ri = model.images[idx];
-    EstimateDepthMapMetalFromArrays(
-        W, Hh, rg.data(), ri.GetK(), ri.GetR(), ri.GetT(), ns, sg.data(),
-        sK.data(), sR.data(), sT.data(), (ns + 1) / 2, 5, 1, 3.0f, 0.2f,
-        ranges[idx].first, ranges[idx].second, iters, /*filter_min_ncc=*/0.0f,
-        depth.data(), normal.data());
+    EstimateDepthMapMetalFromArrays(W,
+                                    Hh,
+                                    rg.data(),
+                                    ri.GetK(),
+                                    ri.GetR(),
+                                    ri.GetT(),
+                                    ns,
+                                    sg.data(),
+                                    sK.data(),
+                                    sR.data(),
+                                    sT.data(),
+                                    (ns + 1) / 2,
+                                    5,
+                                    1,
+                                    3.0f,
+                                    0.2f,
+                                    ranges[idx].first,
+                                    ranges[idx].second,
+                                    iters,
+                                    /*filter_min_ncc=*/0.0f,
+                                    depth.data(),
+                                    normal.data());
     depth_cache[idx] = std::move(depth);
     return depth_cache[idx];
   };
 
   const std::string ref_name =
-      std::getenv("COLMAP_REF_IMAGE") ? std::getenv("COLMAP_REF_IMAGE")
-                                      : "P1180141.JPG";
+      GetEnvSafe("COLMAP_REF_IMAGE").value_or("P1180141.JPG");
   const int R = model.GetImageIdx(ref_name);
   ASSERT_GE(R, 0);
 
@@ -1149,8 +1429,11 @@ TEST(PatchMatchMetalRealData, GeomConsistencyShrinksOutliers) {
     const std::vector<float>& ds = photo_depth(s);
     if (static_cast<int>(ds.size()) != Wr * Hr) continue;
     float Rrel[9], Trel[3], P[12], invP[12];
-    ComputeRelativePose(model.images[R].GetR(), model.images[R].GetT(),
-                        model.images[s].GetR(), model.images[s].GetT(), Rrel,
+    ComputeRelativePose(model.images[R].GetR(),
+                        model.images[R].GetT(),
+                        model.images[s].GetR(),
+                        model.images[s].GetT(),
+                        Rrel,
                         Trel);
     BuildPInvP(model.images[s].GetK(), Rrel, Trel, P, invP);
     P_all.insert(P_all.end(), P, P + 12);
@@ -1161,8 +1444,8 @@ TEST(PatchMatchMetalRealData, GeomConsistencyShrinksOutliers) {
   ASSERT_GT(ns, 0);
 
   const float* K9 = model.images[R].GetK();
-  const float ref_inv_K[4] = {1.0f / K9[0], -K9[2] / K9[0], 1.0f / K9[4],
-                              -K9[5] / K9[4]};
+  const float ref_inv_K[4] = {
+      1.0f / K9[0], -K9[2] / K9[0], 1.0f / K9[4], -K9[5] / K9[4]};
   const float ref_K[4] = {K9[0], K9[2], K9[4], K9[5]};
   std::vector<int> rows, cols;
   for (int r = 0; r < Hr; ++r)
@@ -1171,16 +1454,25 @@ TEST(PatchMatchMetalRealData, GeomConsistencyShrinksOutliers) {
       cols.push_back(c);
     }
   std::vector<float> geom(static_cast<size_t>(Wr) * Hr);
-  ASSERT_TRUE(ComputeGeomConsistencyCostMetal(
-      Wr, Hr, ref_inv_K, ref_K, P_all.data(), invP_all.data(),
-      srcdepth_all.data(), ns, /*max_cost=*/3.0f, rows.data(), cols.data(),
-      depthR.data(), static_cast<int>(depthR.size()), geom.data()));
+  ASSERT_TRUE(ComputeGeomConsistencyCostMetal(Wr,
+                                              Hr,
+                                              ref_inv_K,
+                                              ref_K,
+                                              P_all.data(),
+                                              invP_all.data(),
+                                              srcdepth_all.data(),
+                                              ns,
+                                              /*max_cost=*/3.0f,
+                                              rows.data(),
+                                              cols.data(),
+                                              depthR.data(),
+                                              static_cast<int>(depthR.size()),
+                                              geom.data()));
 
   // Golden depth map for the reference.
   int gw = 0, gh = 0;
-  const std::vector<float> golden =
-      ReadColmapArray(std::string(gold_dir) + "/" + ref_name + ".geometric.bin",
-                      gw, gh);
+  const std::vector<float> golden = ReadColmapArray(
+      std::string(gold_dir) + "/" + ref_name + ".geometric.bin", gw, gh);
   ASSERT_EQ(gw, Wr);
   ASSERT_EQ(gh, Hr);
 
@@ -1195,8 +1487,9 @@ TEST(PatchMatchMetalRealData, GeomConsistencyShrinksOutliers) {
     }
     std::sort(errs.begin(), errs.end());
     float med = errs.empty() ? 0 : errs[errs.size() / 2];
-    float p95 = errs.empty() ? 0 : errs[std::min(errs.size() - 1,
-                                                  errs.size() * 95 / 100)];
+    float p95 = errs.empty()
+                    ? 0
+                    : errs[std::min(errs.size() - 1, errs.size() * 95 / 100)];
     return std::make_tuple(errs.size(), med, p95);
   };
   auto [n_before, med_before, p95_before] = p_metrics(false);
@@ -1204,21 +1497,32 @@ TEST(PatchMatchMetalRealData, GeomConsistencyShrinksOutliers) {
   std::printf(
       "[geom-filter] %s  before: n=%zu med=%.4f p95=%.4f | after: n=%zu "
       "med=%.4f p95=%.4f (kept %.1f%%)\n",
-      ref_name.c_str(), n_before, med_before, p95_before, n_after, med_after,
-      p95_after, 100.0 * n_after / std::max<size_t>(1, n_before));
+      ref_name.c_str(),
+      n_before,
+      med_before,
+      p95_before,
+      n_after,
+      med_after,
+      p95_after,
+      100.0 * n_after / std::max<size_t>(1, n_before));
   EXPECT_LT(p95_after, p95_before) << "geom filtering should shrink the tail";
 }
 
 // Fast single-image NORMAL-quality probe (env-gated). Computes the photometric
-// depth+normal for one reference and reports the median/p90 angular error of the
-// normals vs the CUDA golden -- the tight loop for tuning normal refinement.
-// COLMAP_DENSE_WORKSPACE + COLMAP_GOLDEN_NORMAL_DIR; COLMAP_ITERS optional.
+// depth+normal for one reference and reports the median/p90 angular error of
+// the normals vs the CUDA golden -- the tight loop for tuning normal
+// refinement. COLMAP_DENSE_WORKSPACE + COLMAP_GOLDEN_NORMAL_DIR; COLMAP_ITERS
+// optional.
 TEST(PatchMatchMetalRealData, NormalQualityVsGolden) {
   if (!IsPatchMatchMetalAvailable()) {
     GTEST_SKIP() << "Metal not available.";
   }
-  const char* ws = std::getenv("COLMAP_DENSE_WORKSPACE");
-  const char* gold_dir = std::getenv("COLMAP_GOLDEN_NORMAL_DIR");
+  const std::optional<std::string> ws_opt =
+      GetEnvSafe("COLMAP_DENSE_WORKSPACE");
+  const char* ws = ws_opt ? ws_opt->c_str() : nullptr;
+  const std::optional<std::string> gold_dir_opt =
+      GetEnvSafe("COLMAP_GOLDEN_NORMAL_DIR");
+  const char* gold_dir = gold_dir_opt ? gold_dir_opt->c_str() : nullptr;
   if (ws == nullptr || gold_dir == nullptr) {
     GTEST_SKIP() << "set COLMAP_DENSE_WORKSPACE and COLMAP_GOLDEN_NORMAL_DIR.";
   }
@@ -1231,14 +1535,14 @@ TEST(PatchMatchMetalRealData, NormalQualityVsGolden) {
   CachedWorkspace workspace(opts);
   const Model& model = workspace.GetModel();
   const std::string ref_name =
-      std::getenv("COLMAP_REF_IMAGE") ? std::getenv("COLMAP_REF_IMAGE")
-                                      : "P1180141.JPG";
+      GetEnvSafe("COLMAP_REF_IMAGE").value_or("P1180141.JPG");
   const int R = model.GetImageIdx(ref_name);
   ASSERT_GE(R, 0);
   const int num_src = 6;
   const auto overlap = model.GetMaxOverlappingImages(num_src, 1.0);
   const auto ranges = model.ComputeDepthRanges();
-  const char* iters_env = std::getenv("COLMAP_ITERS");
+  const std::optional<std::string> iters_env_opt = GetEnvSafe("COLMAP_ITERS");
+  const char* iters_env = iters_env_opt ? iters_env_opt->c_str() : nullptr;
   const int iters = iters_env ? std::atoi(iters_env) : 8;
 
   int W = 0, H = 0;
@@ -1267,11 +1571,28 @@ TEST(PatchMatchMetalRealData, NormalQualityVsGolden) {
   const size_t n = static_cast<size_t>(W) * H;
   std::vector<float> depth(n), normal(n * 3);
   const Image& ri = model.images[R];
-  ASSERT_TRUE(EstimateDepthMapMetalFromArrays(
-      W, H, ref_gray.data(), ri.GetK(), ri.GetR(), ri.GetT(), ns, sg.data(),
-      sK.data(), sR.data(), sT.data(), (ns + 1) / 2, 5, 1, 3.0f, 0.2f,
-      ranges[R].first, ranges[R].second, iters, /*filter_min_ncc=*/0.0f,
-      depth.data(), normal.data()));
+  ASSERT_TRUE(EstimateDepthMapMetalFromArrays(W,
+                                              H,
+                                              ref_gray.data(),
+                                              ri.GetK(),
+                                              ri.GetR(),
+                                              ri.GetT(),
+                                              ns,
+                                              sg.data(),
+                                              sK.data(),
+                                              sR.data(),
+                                              sT.data(),
+                                              (ns + 1) / 2,
+                                              5,
+                                              1,
+                                              3.0f,
+                                              0.2f,
+                                              ranges[R].first,
+                                              ranges[R].second,
+                                              iters,
+                                              /*filter_min_ncc=*/0.0f,
+                                              depth.data(),
+                                              normal.data()));
 
   // Golden normal map (3 channels, Mat layout data[k*n + r*W + c]).
   int gw = 0, gh = 0, gc = 0;
@@ -1285,13 +1606,15 @@ TEST(PatchMatchMetalRealData, NormalQualityVsGolden) {
     int amp = 0;
     while (amp < 3) {
       int ch = std::fgetc(f);
+      if (ch == EOF) break;  // Truncated header: fail the size checks below.
       hdr.push_back(static_cast<char>(ch));
       if (ch == '&') ++amp;
     }
     std::sscanf(hdr.c_str(), "%d&%d&%d&", &gw, &gh, &gc);
     gN.resize(static_cast<size_t>(gw) * gh * gc);
-    std::fread(gN.data(), sizeof(float), gN.size(), f);
+    const size_t num_read = std::fread(gN.data(), sizeof(float), gN.size(), f);
     std::fclose(f);
+    ASSERT_EQ(num_read, gN.size());
   }
   ASSERT_EQ(gw, W);
   ASSERT_EQ(gh, H);
@@ -1303,7 +1626,8 @@ TEST(PatchMatchMetalRealData, NormalQualityVsGolden) {
     const float gx = gN[p], gy = gN[n + p], gz = gN[2 * n + p];
     const float gnorm = std::sqrt(gx * gx + gy * gy + gz * gz);
     if (gnorm < 0.5f) continue;  // golden invalid.
-    float mx = normal[3 * p + 0], my = normal[3 * p + 1], mz = normal[3 * p + 2];
+    float mx = normal[3 * p + 0], my = normal[3 * p + 1],
+          mz = normal[3 * p + 2];
     const float mnorm = std::sqrt(mx * mx + my * my + mz * mz);
     if (mnorm < 1e-6f) continue;
     const float dot = (mx * gx + my * gy + mz * gz) / (mnorm * gnorm);
@@ -1311,9 +1635,15 @@ TEST(PatchMatchMetalRealData, NormalQualityVsGolden) {
   }
   std::sort(errs.begin(), errs.end());
   const float med = errs.empty() ? -1 : errs[errs.size() / 2];
-  const float p90 = errs.empty() ? -1 : errs[std::min(errs.size() - 1, errs.size() * 9 / 10)];
-  std::printf("[normal-quality] %s iters=%d n=%zu  median=%.1f deg  p90=%.1f deg\n",
-              ref_name.c_str(), iters, errs.size(), med, p90);
+  const float p90 =
+      errs.empty() ? -1 : errs[std::min(errs.size() - 1, errs.size() * 9 / 10)];
+  std::printf(
+      "[normal-quality] %s iters=%d n=%zu  median=%.1f deg  p90=%.1f deg\n",
+      ref_name.c_str(),
+      iters,
+      errs.size(),
+      med,
+      p90);
 }
 
 }  // namespace

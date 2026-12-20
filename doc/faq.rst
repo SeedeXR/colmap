@@ -20,8 +20,7 @@ Extending COLMAP
 ----------------
 
 If you need to simply analyze the produced sparse or dense reconstructions from
-COLMAP, you can load the sparse models using pycolmap in Python or the
-scripts in ``scripts/matlab`` for Matlab.
+COLMAP, you can load the sparse models using pycolmap in Python.
 
 If you want to write a C/C++ executable that builds on top of COLMAP, there are
 two possible approaches. First, the COLMAP headers and library are installed
@@ -164,8 +163,8 @@ Reconstruction with pose priors (GPS)
 
 If your images have GPS information in their EXIF metadata, COLMAP
 automatically extracts and stores it as pose priors in the database during
-feature extraction. These priors can then be used during reconstruction with
-the ``pose_prior_mapper``::
+feature extraction. These priors can then be used during incremental
+reconstruction by enabling ``--Mapper.use_prior_position 1`` in ``mapper``::
 
     colmap feature_extractor \
         --database_path $PROJECT_PATH/database.db \
@@ -174,19 +173,39 @@ the ``pose_prior_mapper``::
     colmap exhaustive_matcher \
         --database_path $PROJECT_PATH/database.db
 
-    colmap pose_prior_mapper \
+    colmap mapper \
         --database_path $PROJECT_PATH/database.db \
         --image_path $PROJECT_PATH/images \
-        --output_path $PROJECT_PATH/sparse
+        --output_path $PROJECT_PATH/sparse \
+        --Mapper.use_prior_position 1
 
-The ``pose_prior_mapper`` is essentially the incremental mapper with prior
-position constraints enabled. You can override the priors covariance (uncertainty)
-using ``--overwrite_priors_covariance``.  The new covariance will be built based 
-on the values of ``--prior_position_std_x``, ``--prior_position_std_y``, and
-``--prior_position_std_z`` (default: 1.0 meter each).
+You can override the prior covariances (uncertainties) in memory, without
+modifying the database, using
+``--Mapper.overwrite_prior_position_covariance 1`` together with
+``--Mapper.prior_position_stddev_x``, ``--Mapper.prior_position_stddev_y``, and
+``--Mapper.prior_position_stddev_z`` (also used as the fallback standard
+deviation when a prior covariance is unset; default: 1.0 meter each). The
+standalone ``pose_prior_mapper`` command is retained as a deprecated alias for
+``mapper --Mapper.use_prior_position 1``.
 
-For geo-registration of an already reconstructed model (without using priors
-during mapping), see the `Geo-registration`_ section.
+You can also run standalone bundle adjustment with position priors on an
+existing reconstruction by passing ``--database_path`` and
+``--BundleAdjustment.use_prior_position 1``::
+
+    colmap bundle_adjuster \
+        --input_path $PROJECT_PATH/sparse/0 \
+        --output_path $PROJECT_PATH/sparse/0 \
+        --database_path $PROJECT_PATH/database.db \
+        --BundleAdjustment.use_prior_position 1
+
+Note that priors are matched to images by ``image_id`` (so ``--database_path``
+must be the database the reconstruction was built from); when at least 3 valid
+priors are present (with at least one variable camera pose),
+``bundle_adjuster`` aligns the output model into the prior coordinate frame
+(Cartesian, or local ENU anchored at the first WGS84 prior); otherwise, it logs
+a warning and runs standard bundle adjustment without priors. If you need a
+specific target coordinate frame (e.g., ECEF or a custom ENU origin), run
+``model_aligner`` afterwards; see the `Geo-registration`_ section.
 
 
 .. _faq-share-intrinsics:
@@ -229,7 +248,7 @@ pycolmap's database API instead::
     with pycolmap.Database.open("path/to/database.db") as db:
         camera = db.read_camera(1)
         camera.params = [fx, fy, cx, cy, k1, k2, p1, p2]
-        camera.has_prior_focal_length = True
+        camera.source = pycolmap.CameraSource.USER
         db.update_camera(camera)
 
 Note that the provided parameters are still refined during bundle adjustment by
@@ -607,7 +626,7 @@ The following describes practical ways to reduce bundle adjustment runtime.
 
   Limit the number of correspondences so that BA solves a smaller problem:
 
-  - Reduce features by decreasing ``--SiftExtraction.max_image_size`` and/or
+  - Reduce features by decreasing ``--FeatureExtraction.max_image_size`` and/or
     ``--SiftExtraction.max_num_features``.
   - Reduce matching pairs (and avoid ``exhaustive_matcher`` when possible) by
     decreasing ``--SequentialMatching.overlap``,
@@ -628,6 +647,17 @@ The following describes practical ways to reduce bundle adjustment runtime.
   - Select between the direct dense, direct sparse, and iterative sparse GPU solvers
     using ``--BundleAdjustmentCeres.max_num_images_direct_dense_gpu_solver`` and
     ``--BundleAdjustmentCeres.max_num_images_direct_sparse_gpu_solver``
+
+  These ``BundleAdjustmentCeres`` options apply to the standalone
+  ``bundle_adjuster``. For incremental reconstruction with ``mapper``, use
+  ``--Mapper.ba_min_num_images_gpu_solver`` and
+  ``--Mapper.ba_max_num_images_direct_{dense,sparse}_{cpu,gpu}_solver`` instead
+  (expand the braces to select one option). They apply to both local and global
+  Ceres bundle adjustment; Caspar is unaffected. For example,
+  ``--Mapper.ba_use_gpu 1 --Mapper.ba_max_num_images_direct_sparse_gpu_solver 2000``
+  changes the sparse GPU solver threshold while retaining the other defaults.
+  In PyCOLMAP, set the corresponding ``ba_*`` fields on
+  ``IncrementalPipelineOptions`` before calling ``incremental_mapping``.
 
   .. Attention:: COLMAP's official CUDA-enabled binaries are not distributed with
      ceres[cuda] until Ceres 2.3 is officially released. To use the GPU solvers you

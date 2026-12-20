@@ -86,23 +86,24 @@ bool ComposePlaneHomographiesMetal(const float ref_inv_K[4],
                                    int num,
                                    float* out_H);
 
-// Computes, on the Metal GPU, the bilateral-weighted NCC photometric-consistency
-// cost for a batch of (reference pixel, plane homography) pairs -- the inner
-// loop of PatchMatch (`PhotoConsistencyCostComputer::Compute` in
-// patch_match_cuda.cu). For each hypothesis it walks a (2*window_radius+1)^2
-// window (stride window_step) around the reference pixel, warps each window
-// pixel into the source image through the per-hypothesis homography H, samples
-// the source bilinearly, weights every sample by the same bilateral weight the
-// CUDA path uses --
-//   w = exp(-(dr^2+dc^2)/(2*sigma_spatial^2) - (c_center-c_ref)^2/(2*sigma_color^2))
+// Computes, on the Metal GPU, the bilateral-weighted NCC
+// photometric-consistency cost for a batch of (reference pixel, plane
+// homography) pairs -- the inner loop of PatchMatch
+// (`PhotoConsistencyCostComputer::Compute` in patch_match_cuda.cu). For each
+// hypothesis it walks a (2*window_radius+1)^2 window (stride window_step)
+// around the reference pixel, warps each window pixel into the source image
+// through the per-hypothesis homography H, samples the source bilinearly,
+// weights every sample by the same bilateral weight the CUDA path uses --
+//   w = exp(-(dr^2+dc^2)/(2*sigma_spatial^2) -
+//   (c_center-c_ref)^2/(2*sigma_color^2))
 // -- and returns cost = 1 - NCC in [0, 2] (kMaxCost=2.0 when either patch has
 // variance < 1e-5, matching CUDA exactly).
 //
 //   ref_image/src_image: row-major width*height grayscale floats (the CUDA path
 //       uses intensities normalized to [0, 1]; any consistent scale works).
 //   homographies: num * 9 floats, row-major H per hypothesis (e.g. the output
-//       of ComposePlaneHomographiesMetal). Window pixel (col+dc, row+dr) maps to
-//       source (x/z, y/z) with [x y z]^T = H * [col+dc, row+dr, 1]^T.
+//       of ComposePlaneHomographiesMetal). Window pixel (col+dc, row+dr) maps
+//       to source (x/z, y/z) with [x y z]^T = H * [col+dc, row+dr, 1]^T.
 //   out_cost: caller-allocated num floats.
 // Pixels sampled outside either image contribute 0 (border). Returns false
 // (writing nothing) if Metal is unavailable or the inputs are invalid.
@@ -131,7 +132,8 @@ bool ComputeNCCPhotometricCostMetal(const float* ref_image,
 // This is the simplest depth estimator and serves as the bring-up/validation
 // baseline for the (stochastic) PatchMatch propagation+refinement optimizer
 // that replaces it; it is EXHAUSTIVE (cost grows with num_depths), not the
-// final algorithm, and uses a single fixed normal rather than per-pixel normals.
+// final algorithm, and uses a single fixed normal rather than per-pixel
+// normals.
 //
 //   normal: assumed plane normal in the reference frame (e.g. {0, 0, -1}
 //           fronto-parallel).
@@ -160,12 +162,13 @@ bool PlaneSweepDepthMetal(const float* ref_image,
                           float* out_depth,
                           float* out_cost);
 
-// Fused per-pixel hypothesis-cost evaluation: composes the plane homography from
-// each pixel's (depth, normal) hypothesis and returns its bilateral-NCC cost in
-// a single Metal kernel (no host round-trip). This is the inner-loop primitive
-// of the PatchMatch optimizer below. Same camera packing as the functions above;
-// rows/cols/depths/normals are num parallel arrays; out_cost holds num floats.
-// Returns false if Metal is unavailable or inputs are invalid.
+// Fused per-pixel hypothesis-cost evaluation: composes the plane homography
+// from each pixel's (depth, normal) hypothesis and returns its bilateral-NCC
+// cost in a single Metal kernel (no host round-trip). This is the inner-loop
+// primitive of the PatchMatch optimizer below. Same camera packing as the
+// functions above; rows/cols/depths/normals are num parallel arrays; out_cost
+// holds num floats. Returns false if Metal is unavailable or inputs are
+// invalid.
 bool EvaluateHypothesisCostMetal(const float* ref_image,
                                  const float* src_image,
                                  int width,
@@ -192,8 +195,9 @@ bool EvaluateHypothesisCostMetal(const float* ref_image,
 // views. (Deterministic robust aggregation, not COLMAP's probabilistic
 // monte-carlo view selection, which is a later refinement.)
 //   src_images: num_src planes of width*height row-major floats, concatenated.
-//   src_K/src_R/src_T: per-source intrinsics/rotation/translation, num_src * {4,9,3}.
-//   best_k: number of lowest per-view costs to average (clamped to [1, num_src]).
+//   src_K/src_R/src_T: per-source intrinsics/rotation/translation, num_src *
+//   {4,9,3}. best_k: number of lowest per-view costs to average (clamped to [1,
+//   num_src]).
 // Returns false if Metal is unavailable or inputs are invalid.
 bool EvaluateHypothesisCostMultiViewMetal(const float* ref_image,
                                           const float* src_images,
@@ -218,16 +222,18 @@ bool EvaluateHypothesisCostMultiViewMetal(const float* ref_image,
 
 // Geometric-consistency cost: forward-backward reprojection error of each
 // pixel's depth hypothesis against the source views' depth maps, averaged over
-// sources and truncated at max_cost. Verbatim port of ComputeGeomConsistencyCost
-// (patch_match_cuda.cu) -- the inter-view consistency term of PatchMatch's
-// geometric refinement pass.
+// sources and truncated at max_cost. Verbatim port of
+// ComputeGeomConsistencyCost (patch_match_cuda.cu) -- the inter-view
+// consistency term of PatchMatch's geometric refinement pass.
 //   ref_inv_K = {1/fx, -cx/fx, 1/fy, -cy/fy}; ref_K = {fx, cx, fy, cy}.
 //   src_P:     num_src * 12 row-major 3x4 source projection matrices
-//              P = K_src * [R | T] mapping a reference-frame point to a source pixel.
+//              P = K_src * [R | T] mapping a reference-frame point to a source
+//              pixel.
 //   src_inv_P: num_src * 12 row-major 3x4 inverse projections
-//              [R^T * K_src^-1 | -R^T T] mapping a source pixel*depth back to the
-//              reference frame.
-//   src_depth_maps: num_src planes of width*height row-major depths (0 = invalid).
+//              [R^T * K_src^-1 | -R^T T] mapping a source pixel*depth back to
+//              the reference frame.
+//   src_depth_maps: num_src planes of width*height row-major depths (0 =
+//   invalid).
 // Returns false if Metal is unavailable or inputs are invalid.
 bool ComputeGeomConsistencyCostMetal(int width,
                                      int height,
@@ -247,8 +253,8 @@ bool ComputeGeomConsistencyCostMetal(int width,
 // Fused geometric-consistency count: like ComputeGeomConsistencyCostMetal but
 // evaluates ALL source views in a single dispatch and writes, per pixel, the
 // number of sources whose forward-backward reprojection error is <= max_cost.
-// This is the count-based consistency filter COLMAP applies (a pixel survives if
-// it is consistent in >= filter_min_num_consistent views); doing it in one
+// This is the count-based consistency filter COLMAP applies (a pixel survives
+// if it is consistent in >= filter_min_num_consistent views); doing it in one
 // dispatch over a single contiguous source-depth upload avoids the per-source
 // dispatch loop. A degenerate reprojection does not count. Same argument layout
 // as ComputeGeomConsistencyCostMetal except `out_count` (length `num`).
@@ -270,16 +276,18 @@ bool ComputeGeomConsistencyCountMetal(int width,
 
 // PatchMatch optimizer for ONE source view: iteratively improves a per-pixel
 // (depth, normal) field over the whole image by (a) spatial PROPAGATION of each
-// of the 4 neighbors' hypotheses (depth transferred along the local plane, as in
-// COLMAP's PropagateDepth) and (b) REFINEMENT via multiplicative depth
-// perturbation and small normal tilts, at a perturbation scale that shrinks each
-// iteration. Candidates are accepted greedily when they lower the bilateral-NCC
-// cost, so the per-pixel cost is monotonically non-increasing (stable).
+// of the 4 neighbors' hypotheses (depth transferred along the local plane, as
+// in COLMAP's PropagateDepth) and (b) REFINEMENT via multiplicative depth
+// perturbation and small normal tilts, at a perturbation scale that shrinks
+// each iteration. Candidates are accepted greedily when they lower the
+// bilateral-NCC cost, so the per-pixel cost is monotonically non-increasing
+// (stable).
 //
 // This is a deterministic propagation+refinement scheme (no RNG) -- it captures
 // PatchMatch's propagate-then-refine structure and converges to the photometric
-// optimum; COLMAP's stochastic curand sampling + the red-black sweep order are a
-// later refinement. View selection and geometric consistency are not included.
+// optimum; COLMAP's stochastic curand sampling + the red-black sweep order are
+// a later refinement. View selection and geometric consistency are not
+// included.
 //
 //   depth_min/depth_max: valid depth range (candidates outside are rejected).
 //   io_depth: in/out, width*height (caller seeds the initial field).
@@ -305,9 +313,10 @@ bool RunPatchMatchOptimizerMetal(const float* ref_image,
 
 // Multi-view PatchMatch optimizer: identical propagate-then-refine scheme as
 // RunPatchMatchOptimizerMetal, but each candidate is scored against `num_src`
-// source views via the best-K aggregation (EvaluateHypothesisCostMultiViewMetal).
-// src_images/src_K/src_R/src_T are packed as in EvaluateHypothesisCostMultiViewMetal.
-// Returns false if Metal is unavailable or inputs are invalid.
+// source views via the best-K aggregation
+// (EvaluateHypothesisCostMultiViewMetal). src_images/src_K/src_R/src_T are
+// packed as in EvaluateHypothesisCostMultiViewMetal. Returns false if Metal is
+// unavailable or inputs are invalid.
 bool RunPatchMatchMultiViewOptimizerMetal(const float* ref_image,
                                           const float* src_images,
                                           int num_src,
@@ -336,10 +345,11 @@ bool RunPatchMatchMultiViewOptimizerMetal(const float* ref_image,
 // the middle of [depth_min, depth_max], and runs the multi-view PatchMatch
 // optimizer. This is the bridge a PatchMatchController/Workspace driver calls
 // per reference image.
-//   ref_gray/src_gray: row-major width*height grayscale floats (src concatenated).
-//   ref_K9/src_K9: row-major 3x3 intrinsics (fx,_,cx,_,fy,cy,_,_,1).
-//   ref_R9/src_R9, ref_T3/src_T3: world->cam rotation (row-major 3x3) + translation.
-//   filter_min_ncc: after optimization, invalidate (depth=0) pixels whose final
+//   ref_gray/src_gray: row-major width*height grayscale floats (src
+//   concatenated). ref_K9/src_K9: row-major 3x3 intrinsics
+//   (fx,_,cx,_,fy,cy,_,_,1). ref_R9/src_R9, ref_T3/src_T3: world->cam rotation
+//   (row-major 3x3) + translation. filter_min_ncc: after optimization,
+//   invalidate (depth=0) pixels whose final
 //     NCC is below this threshold -- COLMAP's low-confidence rejection. <= 0
 //     disables filtering (every pixel kept).
 //   out_depth: width*height; out_normal: width*height*3 (caller-allocated).
@@ -367,11 +377,12 @@ bool EstimateDepthMapMetalFromArrays(int width,
                                      float* out_depth,
                                      float* out_normal);
 
-// Metal MVS controller (macOS analogue of the CUDA-only mvs::PatchMatchController):
-// reads a COLMAP dense workspace, runs the Metal PatchMatch optimizer per
-// reference image, applies geometric-consistency filtering, and writes the
-// stereo/{depth,normal}_maps. Defined only when COLMAP_METAL_ENABLED (in
-// patch_match_metal_controller.cc); call site must guard on it.
+// Metal MVS controller (macOS analogue of the CUDA-only
+// mvs::PatchMatchController): reads a COLMAP dense workspace, runs the Metal
+// PatchMatch optimizer per reference image, applies geometric-consistency
+// filtering, and writes the stereo/{depth,normal}_maps. Defined only when
+// COLMAP_METAL_ENABLED (in patch_match_metal_controller.cc); call site must
+// guard on it.
 void RunPatchMatchStereoMetal(const PatchMatchOptions& options,
                               const std::filesystem::path& workspace_path,
                               const std::string& workspace_format);

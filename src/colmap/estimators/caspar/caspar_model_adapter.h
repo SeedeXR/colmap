@@ -1,4 +1,10 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 #pragma once
+
+#include "colmap/util/caspar_config.h"
+
+#ifdef CASPAR_ENABLED
 
 #include "colmap/estimators/bundle_adjustment_caspar.h"
 #include "colmap/scene/camera.h"
@@ -6,12 +12,6 @@
 
 #include <memory>
 #include <vector>
-
-#ifdef CASPAR_USE_DOUBLE
-#include "thirdparty/Symforce-Caspar/generated/f64/solver.h"
-#else
-#include "thirdparty/Symforce-Caspar/generated/f32/solver.h"
-#endif
 
 namespace colmap {
 
@@ -984,3 +984,5 @@ inline caspar::GraphSolver CreateSolver(
 }
 
 }  // namespace colmap
+
+#endif  // CASPAR_ENABLED

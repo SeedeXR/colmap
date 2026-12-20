@@ -85,9 +85,12 @@ bool ParseProgressFormat(const std::string& str, ProgressFormat* format) {
 
 std::string ProgressFormatToString(ProgressFormat format) {
   switch (format) {
-    case ProgressFormat::kNone: return "none";
-    case ProgressFormat::kPlain: return "plain";
-    case ProgressFormat::kJsonl: return "jsonl";
+    case ProgressFormat::kNone:
+      return "none";
+    case ProgressFormat::kPlain:
+      return "plain";
+    case ProgressFormat::kJsonl:
+      return "jsonl";
   }
   return "none";
 }
@@ -135,7 +138,8 @@ void ProgressReporter::StageStarted(const std::string& stage, int64_t total) {
       ss << "\"schema\":1,";
       schema_emitted_ = true;
     }
-    ss << "\"type\":\"stage_started\",\"stage\":\"" << JsonEscape(stage) << "\"";
+    ss << "\"type\":\"stage_started\",\"stage\":\"" << JsonEscape(stage)
+       << "\"";
     if (total >= 0) ss << ",\"total\":" << total;
     ss << "}";
   } else {
@@ -163,7 +167,8 @@ void ProgressReporter::Progress(const std::string& stage,
     ss << "{\"type\":\"progress\",\"stage\":\"" << JsonEscape(stage) << "\""
        << ",\"item\":" << item;
     if (total >= 0) ss << ",\"total\":" << total;
-    if (ms_per_item >= 0.0) ss << ",\"ms_per_item\":" << JsonNumber(ms_per_item);
+    if (ms_per_item >= 0.0)
+      ss << ",\"ms_per_item\":" << JsonNumber(ms_per_item);
     ss << "}";
   } else {
     ss << "stage=" << stage << " item=" << item;

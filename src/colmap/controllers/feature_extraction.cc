@@ -1,31 +1,4 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "colmap/controllers/feature_extraction.h"
 
@@ -92,8 +65,7 @@ int ComputeCpuExtractionThreads(const FeatureExtractionOptions& options) {
     // Conservative typical-photo (4:3) pixel count at the resize cap.
     const uint64_t pixels = static_cast<uint64_t>(eff_size) *
                             (static_cast<uint64_t>(eff_size) * 3 / 4);
-    const int first_octave =
-        options.sift ? options.sift->first_octave : -1;
+    const int first_octave = options.sift ? options.sift->first_octave : -1;
     const uint64_t per_thread = EstimateSiftWorkerBytes(pixels, first_octave);
     constexpr uint64_t kBaseOverheadBytes = 1ull << 30;  // ~1 GB fixed.
     threads = RecommendNumThreadsForMemory(GiBToBytes(options.max_memory_gb),
@@ -394,7 +366,7 @@ class FeatureWriterThread : public Thread {
           LOG(INFO) << StringPrintf(
               "  Focal Length:    %.2fpx%s",
               image_data.camera.MeanFocalLength(),
-              image_data.camera.has_prior_focal_length ? " (Prior)" : "");
+              image_data.camera.HasPriorFocalLength() ? " (Prior)" : "");
         }
         LOG(INFO) << "  Features:        " << image_data.keypoints.size()
                   << " (" << extractor_type_str_ << ")";
@@ -517,14 +489,14 @@ class FeatureExtractorController : public Thread {
           CSVToVector<int>(extraction_options_.gpu_index);
       THROW_CHECK_GT(gpu_indices.size(), 0);
 
-#if defined(COLMAP_CUDA_ENABLED)
+#if defined(COLMAP_CUDA_ENABLED) || defined(COLMAP_HIP_ENABLED)
       if (gpu_indices.size() == 1 && gpu_indices[0] == -1) {
-        const int num_cuda_devices = GetNumCudaDevices();
-        THROW_CHECK_GT(num_cuda_devices, 0);
-        gpu_indices.resize(num_cuda_devices);
+        const int num_gpu_devices = GetNumCudaDevices();
+        THROW_CHECK_GT(num_gpu_devices, 0);
+        gpu_indices.resize(num_gpu_devices);
         std::iota(gpu_indices.begin(), gpu_indices.end(), 0);
       }
-#endif  // COLMAP_CUDA_ENABLED
+#endif  // COLMAP_CUDA_ENABLED || COLMAP_HIP_ENABLED
 
       // Prevent nested threading, as we multi-thread at the controller level.
       worker_extraction_options.num_threads =
@@ -610,8 +582,7 @@ class FeatureExtractorController : public Thread {
     run_timer.Start();
 
     ProgressReporter::Default().StageStarted(
-        "feature_extraction",
-        static_cast<int64_t>(image_reader_.NumImages()));
+        "feature_extraction", static_cast<int64_t>(image_reader_.NumImages()));
 
     MaybeRecommendFirstOctave(extraction_options_);
 

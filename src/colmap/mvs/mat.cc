@@ -1,31 +1,4 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "colmap/mvs/mat.h"
 
@@ -33,7 +6,9 @@
 #include "colmap/util/file.h"
 #include "colmap/util/string.h"
 
+#include <cstdint>
 #include <fstream>
+#include <limits>
 #include <vector>
 
 namespace colmap {
@@ -45,13 +20,22 @@ void Mat<float>::Read(const std::filesystem::path& path) {
   THROW_CHECK_FILE_OPEN(file, path);
   SetFullPrecTextStream(file);
 
+  size_t width, height, depth;
   char unused_char;
-  file >> width_ >> unused_char >> height_ >> unused_char >> depth_ >>
-      unused_char;
-  THROW_CHECK_GT(width_, 0) << path;
-  THROW_CHECK_GT(height_, 0) << path;
-  THROW_CHECK_GT(depth_, 0) << path;
-  data_.resize(width_ * height_ * depth_);
+  THROW_CHECK(file >> width >> unused_char >> height >> unused_char >> depth >>
+              unused_char)
+      << path;
+  THROW_CHECK_GT(width, 0) << path;
+  THROW_CHECK_GT(height, 0) << path;
+  THROW_CHECK_GT(depth, 0) << path;
+  const size_t required_depth = RequiredReadDepth();
+  if (required_depth != 0) {
+    THROW_CHECK_EQ(depth, required_depth) << path;
+  }
+  data_.resize(width * height * depth);
+  width_ = width;
+  height_ = height;
+  depth_ = depth;
 
   ReadBinaryLittleEndian<float>(&file, &data_);
   file.close();
@@ -63,7 +47,15 @@ void Mat<float>::Write(const std::filesystem::path& path) const {
   THROW_CHECK_FILE_OPEN(file, path);
   SetFullPrecTextStream(file);
   file << width_ << "&" << height_ << "&" << depth_ << "&";
-  WriteBinaryLittleEndian<float>(&file, {data_.data(), data_.size()});
+  constexpr auto kMaxFloats =
+      static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max()) /
+      sizeof(float);
+  if (IsLittleEndian() && !data_.empty() && data_.size() <= kMaxFloats) {
+    file.write(reinterpret_cast<const char*>(data_.data()),
+               static_cast<std::streamsize>(data_.size() * sizeof(float)));
+  } else {
+    WriteBinaryLittleEndian<float>(&file, {data_.data(), data_.size()});
+  }
   file.close();
 }
 

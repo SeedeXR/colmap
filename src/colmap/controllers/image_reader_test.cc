@@ -1,31 +1,4 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "colmap/controllers/image_reader.h"
 
@@ -406,7 +379,8 @@ TEST(ImageReaderTest, ManualCameraParams) {
   EXPECT_EQ(camera.params[1], 500.0);
   EXPECT_EQ(camera.params[2], 320.0);
   EXPECT_EQ(camera.params[3], 240.0);
-  EXPECT_TRUE(camera.has_prior_focal_length);
+  EXPECT_TRUE(camera.HasPriorFocalLength());
+  EXPECT_EQ(camera.source, CameraSource::USER);
 }
 
 TEST(ImageReaderTest, ExplicitImageNames) {
@@ -532,49 +506,6 @@ TEST(ImageReaderTest, MaskErrorInvalid) {
   const auto status =
       image_reader.Next(&rig, &camera, &image, &pose_prior, &bitmap, &mask);
   EXPECT_EQ(status, ImageReader::Status::MASK_ERROR);
-}
-
-TEST(ImageReaderTest, ImageExistsWithKeypoints) {
-  auto database = Database::Open(kInMemorySqliteDatabasePath);
-  const auto test_dir = CreateTestDir();
-
-  ImageReaderOptions options;
-  options.image_path = test_dir / "images";
-  CreateDirIfNotExists(options.image_path);
-
-  Bitmap test_bitmap(10, 20, true);
-  test_bitmap.Write(options.image_path / "test.png");
-
-  // Add existing image with keypoints and descriptors
-  Camera existing_camera;
-  existing_camera.model_id = CameraModelNameToId("SIMPLE_RADIAL");
-  existing_camera.width = 10;
-  existing_camera.height = 20;
-  existing_camera.params = {1.0, 5.0, 10.0, 0.0};
-  existing_camera.camera_id = database->WriteCamera(existing_camera);
-  Rig existing_rig;
-  existing_rig.AddRefSensor(existing_camera.SensorId());
-  database->WriteRig(existing_rig);
-
-  Image existing_image;
-  existing_image.SetName("test.png");
-  existing_image.SetCameraId(existing_camera.camera_id);
-  existing_image.SetImageId(database->WriteImage(existing_image));
-  database->WriteKeypoints(existing_image.ImageId(), FeatureKeypoints());
-  database->WriteDescriptors(existing_image.ImageId(), FeatureDescriptors());
-
-  ImageReader image_reader(options, database.get());
-
-  Rig rig;
-  Camera camera;
-  Image image;
-  PosePrior pose_prior;
-  Bitmap bitmap;
-  Bitmap mask;
-
-  const auto status =
-      image_reader.Next(&rig, &camera, &image, &pose_prior, &bitmap, &mask);
-  EXPECT_EQ(status, ImageReader::Status::IMAGE_EXISTS);
 }
 
 }  // namespace

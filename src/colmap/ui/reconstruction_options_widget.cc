@@ -1,31 +1,4 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "colmap/ui/reconstruction_options_widget.h"
 
@@ -242,6 +215,16 @@ class IncrementalMapperPriorsOptionsWidget : public OptionsWidget {
   IncrementalMapperPriorsOptionsWidget(QWidget* parent, OptionManager* options)
       : OptionsWidget(parent) {
     AddOptionBool(&options->mapper->use_prior_position, "use_prior_position");
+    AddOptionBool(&options->mapper->overwrite_prior_position_covariance,
+                  "overwrite_prior_position_covariance");
+    for (int i = 0; i < 3; ++i) {
+      AddOptionDouble(&options->mapper->prior_position_stddev[i],
+                      std::string("prior_position_stddev_") + "xyz"[i] + " [m]",
+                      1e-3,
+                      1e7,
+                      0.01,
+                      3);
+    }
     AddOptionBool(&options->mapper->use_robust_loss_on_prior_position,
                   "use_robust_loss_on_prior_position");
     AddOptionDouble(&options->mapper->prior_position_loss_scale,
@@ -371,8 +354,8 @@ class GlobalMapperPositioningOptionsWidget : public OptionsWidget {
     AddOptionBool(&global_positioning.optimize_positions, "optimize_positions");
     AddOptionBool(&global_positioning.optimize_points, "optimize_points");
     AddOptionBool(&global_positioning.optimize_scales, "optimize_scales");
-    AddOptionDouble(&global_positioning.loss_function_scale,
-                    "loss_function_scale");
+    AddOptionDouble(
+        &global_positioning.loss_function_scale, "loss_function_scale", -1.0);
     AddOptionInt(&global_positioning.solver_options.max_num_iterations,
                  "max_num_iterations");
   }

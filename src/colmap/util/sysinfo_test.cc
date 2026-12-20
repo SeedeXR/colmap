@@ -57,8 +57,7 @@ TEST(SystemInfo, CoreInvariants) {
 TEST(SystemInfo, MemoryInvariants) {
   const SystemInfo& info = GetSystemInfo();
   // When total memory is known, available must not exceed it.
-  if (info.total_physical_memory_bytes > 0 &&
-      info.available_memory_bytes > 0) {
+  if (info.total_physical_memory_bytes > 0 && info.available_memory_bytes > 0) {
     EXPECT_LE(info.available_memory_bytes, info.total_physical_memory_bytes);
   }
 }
@@ -102,13 +101,15 @@ TEST(RecommendNumThreadsForMemory, Nominal) {
   // 6 GB budget, 1 GB base, 1.8 GB/thread -> floor(5/1.8)=2 threads (measured
   // sweet spot for CPU SIFT on 7 MP images, first_octave=-1).
   const uint64_t gb = 1024ull * 1024ull * 1024ull;
-  EXPECT_EQ(RecommendNumThreadsForMemory(6 * gb, 1 * gb, 1800ull * 1024 * 1024,
+  EXPECT_EQ(RecommendNumThreadsForMemory(6 * gb,
+                                         1 * gb,
+                                         1800ull * 1024 * 1024,
                                          /*max_threads=*/10),
             2);
   // 8 GB budget -> floor(7/1.8)=3 threads.
-  EXPECT_EQ(RecommendNumThreadsForMemory(8 * gb, 1 * gb, 1800ull * 1024 * 1024,
-                                         10),
-            3);
+  EXPECT_EQ(
+      RecommendNumThreadsForMemory(8 * gb, 1 * gb, 1800ull * 1024 * 1024, 10),
+      3);
   // Generous budget is capped by max_threads.
   EXPECT_EQ(RecommendNumThreadsForMemory(64 * gb, 1 * gb, gb, 8), 8);
   // Always at least one worker, even when over budget.

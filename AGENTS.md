@@ -1,5 +1,8 @@
 # AGENTS.md — COLMAP Guide
 
+If an optional `AGENTS.override.md` exists alongside this file, read it and follow it; its instructions take precedence over this file.
+When asked to review code, commits, branches, or pull requests, read and follow `.agents/skills/colmap-review/SKILL.md`.
+
 ## Project Overview
 
 COLMAP is a general-purpose Structure-from-Motion (SfM) and Multi-View Stereo (MVS) pipeline that reconstructs 3D models from 2D image collections. Written in C++17 with optional CUDA support. Single binary (colmap) with many subcommands, a Qt GUI, and Python bindings (pycolmap).
@@ -16,7 +19,7 @@ This fork adds Metal (Apple GPU) acceleration and a production CLI/process contr
 
 **Deliberate DECISIONS (do not re-litigate without new data):**
 - **Feature matching stays on CPU.** A Metal MPS matcher was implemented, benchmarked, then **REMOVED** — on Apple Silicon the CPU matcher is faster (per-pair GPU dispatch overhead) with identical output. `--FeatureMatching.use_gpu` defaults to 0; do NOT re-add a Metal matcher.
-- **SIFT-on-Metal skipped** (CPU already fast/in-budget, not the bottleneck); **GPU vocab-tree skipped** (FAISS has no Metal backend); **CoreML EP stays OFF** (~50× slower / OOM when benchmarked).
+- **SIFT-on-Metal skipped** (CPU already fast/in-budget, not the bottleneck); **GPU vocab-tree skipped** (decided when FAISS had no Metal backend; faiss >= 1.15 now ships one, kept OFF via `FAISS_ENABLE_METAL OFF` in `src/thirdparty/CMakeLists.txt` -- re-evaluate only with a benchmark); **CoreML EP stays OFF** (~50× slower / OOM when benchmarked).
 - **Caspar-style Metal bundle adjustment = EXPERIMENTAL, behind `-DBA_METAL_POC_ENABLED=ON` (default OFF), NOT for production.** (The `caspar-style` branch was fully merged and deleted.) Output equivalent to Ceres but no end-to-end speed win demonstrated; Ceres remains the BA. `estimators/bundle_adjustment_metal.*` is research-only and not wired into the BA pipeline.
 
 ## Directory Structure
@@ -36,6 +39,7 @@ This fork adds Metal (Apple GPU) acceleration and a production CLI/process contr
 | docker/ | Dockerfile + build/run scripts |
 | scripts/format/ | c++.sh (clang-format), python.sh (ruff) |
 | benchmark/ | Reconstruction + runtime benchmarks |
+| .agents/skills/ | Agent skills (e.g., colmap-review/SKILL.md for code review) |
 | .github/workflows/ | CI: Ubuntu, macOS, Windows, Docker, pycolmap |
 | vcpkg.json | vcpkg manifest (Windows/macOS deps) |
 | pyproject.toml | Python build config (scikit-build-core, cibuildwheel) |
@@ -176,7 +180,7 @@ pytest                             # All Python tests (config in pyproject.toml)
 ### Index and Identifier Types (util/types.h)
 
 - Generic indexes: int, size_t
-- Special identifiers: camera_t, image_t, image_pair_t, frame_t, rig_t, point2D_t, point3D_t, sensor_t, data_t, pose_prior_t
+- Special identifiers: camera_t, imu_t, image_t, image_pair_t, frame_t, rig_t, point2D_t, point3D_t, sensor_t, data_t, pose_prior_t, timestamp_t
 
 ### Hash containers (util/hash_containers.h)
 
@@ -191,6 +195,11 @@ Use the `colmap::{Flat,Node}Hash{Map,Set}` aliases, not `std::unordered_map/set`
 Custom keys reuse the `std::hash` specializations / `PairHash` in `util/types.h`.
 Keep `std::map`/`std::set` only when sorted iteration is required (deterministic
 output, Ceres block order, `lower_bound`).
+
+### License Headers
+
+Start every new source file with a one-line SPDX header, e.g.
+`// SPDX-License-Identifier: BSD-3-Clause`.
 
 ### Formatting
 

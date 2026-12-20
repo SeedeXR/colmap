@@ -1,37 +1,11 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "colmap/scene/database_cache.h"
 
 #include "colmap/geometry/rigid3_matchers.h"
 #include "colmap/math/random_eigen.h"
 #include "colmap/scene/database_sqlite.h"
+#include "colmap/scene/reconstruction.h"
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -180,6 +154,24 @@ TEST(DatabaseCache, ConstructFromDatabase) {
       correspondence_graph->NumCorrespondencesForImage(images[3].ImageId()), 1);
   EXPECT_EQ(correspondence_graph->NumObservationsForImage(images[3].ImageId()),
             1);
+}
+
+TEST(DatabaseCache, ReloadReplacesCachedData) {
+  auto database = CreateTestDatabase();
+  DatabaseCache cache;
+  cache.Load(*database, {});
+  ASSERT_EQ(cache.NumImages(), 4);
+  Camera camera = database->ReadCamera(1);
+  camera.SetFocalLength(3.5);
+  database->UpdateCamera(camera);
+  DatabaseCache::Options options;
+  options.image_names = {"image1"};
+  cache.Load(*database, options);
+  EXPECT_EQ(cache.Camera(1), camera);
+  EXPECT_EQ(cache.NumFrames(), 1);
+  EXPECT_EQ(cache.NumImages(), 2);
+  Reconstruction reconstruction;
+  EXPECT_NO_THROW(reconstruction.Load(cache));
 }
 
 TEST(DatabaseCache, ConstructFromDatabaseWithCustomImages) {
@@ -482,6 +474,24 @@ TEST(DatabaseCache, CreateFromCacheSkipsUndefinedGeometries) {
             0);
   EXPECT_EQ(correspondence_graph->NumMatchesBetweenImages(image_id3, image_id4),
             0);
+}
+
+TEST(DatabaseCache, CreateFromCacheWithRigImageNames) {
+  auto database = CreateTestDatabase();
+  const auto source = DatabaseCache::Create(*database, {});
+  // Selecting an image must include its frame siblings before matching.
+  for (const FlatHashSet<std::string>& image_names :
+       std::vector<FlatHashSet<std::string>>{{"image1"},
+                                             {"image1", "image4"}}) {
+    DatabaseCache::Options options;
+    options.image_names = image_names;
+    const auto expected = DatabaseCache::Create(*database, options);
+    const auto filtered = DatabaseCache::CreateFromCache(*source, options);
+    EXPECT_EQ(filtered->NumFrames(), expected->NumFrames());
+    EXPECT_EQ(filtered->Images(), expected->Images());
+    EXPECT_EQ(filtered->CorrespondenceGraph()->NumMatchesBetweenAllImages(),
+              expected->CorrespondenceGraph()->NumMatchesBetweenAllImages());
+  }
 }
 
 }  // namespace

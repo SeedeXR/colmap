@@ -1,36 +1,11 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "colmap/controllers/bundle_adjustment.h"
 
 #include "colmap/estimators/bundle_adjustment_ceres.h"
+#include "colmap/scene/database.h"
 #include "colmap/sfm/observation_manager.h"
+#include "colmap/util/file.h"
 #include "colmap/util/misc.h"
 #include "colmap/util/timer.h"
 
@@ -55,26 +30,38 @@ void BundleAdjustmentController::Run() {
     return;
   }
 
-  // Avoid degeneracies in bundle adjustment.
-  ObservationManager(*reconstruction_).FilterObservationsWithNegativeDepth();
-
   BundleAdjustmentOptions ba_options = *options_.bundle_adjustment;
   ba_options.check_if_stopped = [this]() { return CheckIfStopped(); };
+
+  BundleAdjustmentPriors priors;
+  if (ba_options.pose_prior.use_position) {
+    THROW_CHECK(!options_.database_path->empty())
+        << "database_path must be specified when bundle adjustment priors are "
+           "enabled.";
+    THROW_CHECK_FILE_EXISTS(*options_.database_path);
+    priors.pose_priors =
+        Database::Open(*options_.database_path)->ReadAllPosePriors();
+  }
+
+  // Avoid degeneracies in bundle adjustment.
+  ObservationManager(*reconstruction_).FilterObservationsWithNegativeDepth();
 
   // Configure bundle adjustment.
   BundleAdjustmentConfig ba_config;
   for (const image_t image_id : reconstruction_->RegImageIds()) {
     ba_config.AddImage(image_id);
   }
-  // Fixing the gauge with two cameras leads to a more stable optimization
-  // with fewer steps as compared to fixing three points.
-  // TODO(jsch): Investigate whether it is safe to not fix the gauge at all,
-  // as initial experiments show that it is even faster.
-  ba_config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
   // Run bundle adjustment.
-  std::unique_ptr<BundleAdjuster> bundle_adjuster =
-      CreateDefaultBundleAdjuster(ba_options, ba_config, *reconstruction_);
+  std::unique_ptr<BundleAdjuster> bundle_adjuster = CreateDefaultBundleAdjuster(
+      ba_options, ba_config, *reconstruction_, priors);
+  LOG_IF(WARNING,
+         ba_options.pose_prior.use_position &&
+             !dynamic_cast<const CeresBundleAdjuster&>(*bundle_adjuster)
+                  .NormalizedFromMetric()
+                  .has_value())
+      << "Position priors were enabled, but insufficient valid priors were "
+         "usable; running bundle adjustment without position priors.";
   bundle_adjuster->Solve();
   reconstruction_->UpdatePoint3DErrors();
 

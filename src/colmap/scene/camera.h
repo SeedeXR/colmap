@@ -1,37 +1,11 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #pragma once
 
 #include "colmap/geometry/pose.h"
 #include "colmap/sensor/models.h"
 #include "colmap/util/eigen_alignment.h"
+#include "colmap/util/enum_utils.h"
 #include "colmap/util/logging.h"
 #include "colmap/util/types.h"
 
@@ -40,6 +14,61 @@
 #include <Eigen/Geometry>
 
 namespace colmap {
+
+// Default plausibility bounds for camera intrinsics, shared by the
+// incremental mapper, bundle adjustment, and single-view calibration options
+// as `HasBogusParams` thresholds. Focal length ratios are relative to the
+// maximum image dimension and correspond to opening angles of ~130 and ~5
+// degrees; distortion parameters are bounded in absolute value.
+constexpr double kDefaultMinFocalLengthRatio = 0.1;
+constexpr double kDefaultMaxFocalLengthRatio = 10.0;
+constexpr double kDefaultMaxExtraParam = 1.0;
+
+// Camera calibration source indicating origin of intrinsics.
+#ifdef __CUDACC__
+enum class CameraSource {
+  BEST = -1,
+  UNKNOWN = 0,
+  USER = 1,
+  GUESS = 2,
+  EXIF = 3,
+  SINGLE_VIEW = 4,
+  VIEW_GRAPH = 5,
+};
+#else
+MAKE_ENUM_CLASS_OVERLOAD_STREAM(CameraSource,
+                                -1,
+                                BEST,
+                                UNKNOWN,
+                                USER,
+                                GUESS,
+                                EXIF,
+                                SINGLE_VIEW,
+                                VIEW_GRAPH);
+#endif
+
+// Returns the reliability priority of a camera calibration source (higher is
+// more reliable). Decouples the persisted enum integer values from their
+// priority ranking.
+constexpr int CameraSourcePriority(CameraSource source) {
+  switch (source) {
+    case CameraSource::UNKNOWN:
+      return 0;
+    case CameraSource::GUESS:
+      return 1;
+    case CameraSource::EXIF:
+      return 2;
+    case CameraSource::SINGLE_VIEW:
+      return 3;
+    case CameraSource::VIEW_GRAPH:
+      return 4;
+    case CameraSource::USER:
+      return 5;
+    case CameraSource::BEST:
+      break;
+  }
+  return -1;
+}
 
 // Camera class that holds the intrinsic parameters. Cameras may be shared
 // between multiple images, e.g., if the same "physical" camera took multiple
@@ -60,9 +89,15 @@ struct Camera {
   // model is not specified, this vector is empty.
   std::vector<double> params;
 
+  // The origin / source of the camera calibration parameters.
+  CameraSource source = CameraSource::UNKNOWN;
+
   // Whether there is a good prior for the focal length, e.g. manually provided,
   // extracted from EXIF, or from view graph calibration.
-  bool has_prior_focal_length = false;
+  inline bool HasPriorFocalLength() const {
+    return CameraSourcePriority(source) >
+           CameraSourcePriority(CameraSource::GUESS);
+  }
 
   // Initialize parameters for given camera model and focal length, and set
   // the principal point to be the image center.
@@ -70,12 +105,15 @@ struct Camera {
                                   CameraModelId model_id,
                                   double focal_length,
                                   size_t width,
-                                  size_t height);
-  static Camera CreateFromModelName(camera_t camera_id,
-                                    const std::string& model_name,
-                                    double focal_length,
-                                    size_t width,
-                                    size_t height);
+                                  size_t height,
+                                  CameraSource source = CameraSource::UNKNOWN);
+  static Camera CreateFromModelName(
+      camera_t camera_id,
+      const std::string& model_name,
+      double focal_length,
+      size_t width,
+      size_t height,
+      CameraSource source = CameraSource::UNKNOWN);
 
   inline const std::string& ModelName() const;
 
@@ -105,7 +143,8 @@ struct Camera {
   inline span<const size_t> MetaDataParamsIdxs() const;
 
   // Get intrinsic calibration matrix composed from focal length and principal
-  // point parameters, excluding distortion parameters.
+  // point parameters, excluding distortion parameters. The skew of the
+  // SKEWED_PINHOLE model is part of the matrix.
   //
   // This is the affine part of the projection, which is a projective camera
   // matrix only for pinhole models. For fisheye models the normalized
@@ -123,7 +162,8 @@ struct Camera {
   bool SetParamsFromString(const std::string& string);
 
   // Check whether parameters are valid, i.e. the parameter vector has
-  // the correct dimensions that match the specified camera model.
+  // the correct dimensions that match the specified camera model and
+  // contains only finite values.
   inline bool VerifyParams() const;
 
   // Check whether camera is already undistorted.
@@ -363,7 +403,7 @@ std::optional<CamRayWithJac> Camera::CamRayFromImgWithJac(
     return std::nullopt;
   }
   const std::optional<Eigen::Matrix3x2d> J_ray =
-      CamRayFromImgJacobian(*cam_ray, J_uvw);
+      CamRayFromImgJac(*cam_ray, J_uvw);
   if (!J_ray.has_value()) {
     return std::nullopt;
   }
@@ -373,8 +413,7 @@ std::optional<CamRayWithJac> Camera::CamRayFromImgWithJac(
 bool Camera::operator==(const Camera& other) const {
   return camera_id == other.camera_id && model_id == other.model_id &&
          width == other.width && height == other.height &&
-         params == other.params &&
-         has_prior_focal_length == other.has_prior_focal_length;
+         params == other.params && source == other.source;
 }
 
 bool Camera::operator!=(const Camera& other) const { return !(*this == other); }
