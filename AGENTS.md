@@ -11,13 +11,13 @@ This fork adds Metal (Apple GPU) acceleration and a production CLI/process contr
 **Implemented / shipping:**
 - **Metal PatchMatch MVS** — `colmap patch_match_stereo` runs on macOS via Metal (no CUDA needed): `mvs/patch_match_metal.{h,mm,_stub.cc}` + `patch_match_metal_controller.cc`. Depth equivalent to the CUDA golden (median ~0.14%), peak RSS ~0.8 GB on south-building.
 - **Resource-aware feature extraction** — CPU SIFT threads auto-sized to a RAM budget (`--FeatureExtraction.max_memory_gb`); large-image `first_octave=0` hint. CPU SIFT is the only macOS extractor (SiftGPU needs OpenGL/CUDA).
-- **Process contract** — structured `--progress_format jsonl` events (`util/progress`), cooperative SIGINT/SIGTERM stop with **partial reconstruction save** + exit codes 130/143 (`util/signal_handler`, `BaseController::CheckIfStopped` defaults to the interrupt flag, `exe/sfm.cc`), Ceres + vocab-tree **heartbeats** (`HeartbeatThrottle` in `util/progress`), grouped `--help`.
-- **Perf harnesses** — `scripts/macos/pipeline_regression.sh` (absolute RAM/quality budget) + `scripts/macos/perf_baseline.sh` (relative drift vs a stored baseline); shared helpers in `scripts/macos/_metrics_lib.sh`.
+- **Process contract** — structured `--progress_format jsonl` events (`util/progress`), cooperative SIGINT/SIGTERM stop with **partial reconstruction save** + exit codes 130/143 (upstream `util/cancellation` `ScopedSignalHandler`, `BaseController::CheckIfStopped` defaults to the interrupt flag, `exe/sfm.cc`; queue-driven extraction/matching workers must NOT poll `IsStopped()` — they exit only when their owner stops their queue, else Ctrl-C deadlocks), Ceres + vocab-tree **heartbeats** (`HeartbeatThrottle` in `util/progress`), grouped `--help`.
+- **Perf harnesses** — `scripts/macos/pipeline_regression.sh` (absolute RAM/quality budget) + `scripts/macos/perf_baseline.sh` (relative drift vs a stored baseline) + `scripts/macos/interrupt_regression.sh` (SIGINT/SIGTERM must exit 130/143, no hang); shared helpers in `scripts/macos/_metrics_lib.sh`.
 
 **Deliberate DECISIONS (do not re-litigate without new data):**
 - **Feature matching stays on CPU.** A Metal MPS matcher was implemented, benchmarked, then **REMOVED** — on Apple Silicon the CPU matcher is faster (per-pair GPU dispatch overhead) with identical output. `--FeatureMatching.use_gpu` defaults to 0; do NOT re-add a Metal matcher.
 - **SIFT-on-Metal skipped** (CPU already fast/in-budget, not the bottleneck); **GPU vocab-tree skipped** (FAISS has no Metal backend); **CoreML EP stays OFF** (~50× slower / OOM when benchmarked).
-- **Caspar-style Metal bundle adjustment = EXPERIMENTAL, branch `caspar-style` only, NOT for production.** Output equivalent to Ceres but no end-to-end speed win demonstrated; Ceres remains the BA. `estimators/bundle_adjustment_metal.*` is research-only and not wired into the BA pipeline.
+- **Caspar-style Metal bundle adjustment = EXPERIMENTAL, behind `-DBA_METAL_POC_ENABLED=ON` (default OFF), NOT for production.** (The `caspar-style` branch was fully merged and deleted.) Output equivalent to Ceres but no end-to-end speed win demonstrated; Ceres remains the BA. `estimators/bundle_adjustment_metal.*` is research-only and not wired into the BA pipeline.
 
 ## Directory Structure
 
