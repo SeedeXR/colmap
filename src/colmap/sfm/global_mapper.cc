@@ -1,7 +1,10 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 #include "colmap/sfm/global_mapper.h"
 
 #include "colmap/estimators/bundle_adjustment_caspar.h"
 #include "colmap/estimators/rotation_averaging.h"
+#include "colmap/estimators/rotation_averaging_ceres.h"
 #include "colmap/math/union_find.h"
 #include "colmap/scene/projection.h"
 #include "colmap/sfm/incremental_mapper.h"
@@ -33,7 +36,6 @@ bool RunBundleAdjustment(const BundleAdjustmentOptions& options,
       ba_config.AddImage(image_id);
     }
   }
-  ba_config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
   auto ba = CreateDefaultBundleAdjuster(options, ba_config, reconstruction);
 
@@ -52,7 +54,7 @@ BundleAdjustmentOptions RefinementBundleAdjustmentOptions(
   custom_ba_options.min_track_length = 0;
   if (custom_ba_options.ceres) {
     custom_ba_options.ceres->loss_function_type =
-        CeresBundleAdjustmentOptions::LossFunctionType::TRIVIAL;
+        CeresLossFunctionType::TRIVIAL;
     custom_ba_options.ceres->solver_options.function_tolerance = 0.0;
     custom_ba_options.ceres->solver_options.gradient_tolerance = 1.0;
     custom_ba_options.ceres->solver_options.parameter_tolerance = 0.0;
@@ -67,6 +69,7 @@ BundleAdjustmentOptions RefinementBundleAdjustmentOptions(
 RotationEstimatorOptions GlobalMapperOptions::RotationAveraging() const {
   RotationEstimatorOptions opts = rotation_averaging;
   opts.refine_sensor_from_rig = refine_sensor_from_rig;
+  opts.ceres->solver_options.num_threads = num_threads;
   if (random_seed >= 0) {
     opts.random_seed = random_seed;
   }
@@ -109,12 +112,22 @@ GlobalMapper::GlobalMapper(std::shared_ptr<const DatabaseCache> database_cache)
     : database_cache_(std::move(THROW_CHECK_NOTNULL(database_cache))) {}
 
 void GlobalMapper::BeginReconstruction(
-    const std::shared_ptr<class Reconstruction>& reconstruction) {
+    const std::shared_ptr<class Reconstruction>& reconstruction,
+    const PoseGraph* pose_graph) {
   THROW_CHECK_NOTNULL(reconstruction);
   reconstruction_ = reconstruction;
   reconstruction_->Load(*database_cache_);
-  pose_graph_ = std::make_shared<class PoseGraph>();
-  pose_graph_->Load(*database_cache_->CorrespondenceGraph());
+  if (pose_graph != nullptr) {
+    FlatHashSet<image_t> image_ids;
+    image_ids.reserve(database_cache_->NumImages());
+    for (const auto& [image_id, _] : database_cache_->Images()) {
+      image_ids.insert(image_id);
+    }
+    pose_graph_ = std::make_shared<PoseGraph>(pose_graph->Subgraph(image_ids));
+  } else {
+    pose_graph_ = std::make_shared<PoseGraph>();
+    pose_graph_->Load(*database_cache_->CorrespondenceGraph());
+  }
 }
 
 std::shared_ptr<Reconstruction> GlobalMapper::Reconstruction() const {
@@ -132,6 +145,9 @@ bool GlobalMapper::RotationAveraging(const RotationEstimatorOptions& options) {
 
   // Read pose priors from the database cache.
   const std::vector<PosePrior>& pose_priors = database_cache_->PosePriors();
+
+  MaybeEstimatePoseGraphRotationCovariances(
+      options, *database_cache_, *pose_graph_);
 
   // First pass: solve rotation averaging on all frames, then filter outlier
   // pairs by rotation error and de-register frames outside the largest
@@ -331,7 +347,7 @@ bool GlobalMapper::GlobalPositioning(const GlobalPositionerOptions& options,
     for (const auto& track_el : point3D.track.Elements()) {
       const auto& image = reconstruction_->Image(track_el.image_id);
       const auto& camera = *image.CameraPtr();
-      if (!camera.has_prior_focal_length) {
+      if (!camera.HasPriorFocalLength()) {
         continue;
       }
       const auto& point2D = image.Point2D(track_el.point2D_idx);
@@ -359,7 +375,7 @@ bool GlobalMapper::GlobalPositioning(const GlobalPositionerOptions& options,
 
   // Normalize the structure for numerical stability.
   // TODO: Skip normalization when position priors are used (similar to
-  // incremental mapper's !use_prior_position condition).
+  // incremental mapper's !HasMetricScale() condition).
   reconstruction_->Normalize();
 
   return true;
@@ -403,7 +419,7 @@ bool GlobalMapper::IterativeBundleAdjustment(
 
     // Normalize the structure for numerical stability.
     // TODO: Skip normalization when position priors are used (similar to
-    // incremental mapper's !use_prior_position condition).
+    // incremental mapper's !HasMetricScale() condition).
     reconstruction_->Normalize();
 
     // Report progress for this refinement iteration and stop early if
@@ -512,7 +528,7 @@ bool GlobalMapper::IterativeRetriangulateAndRefine(
 
   // Normalize the structure for numerical stability.
   // TODO: Skip normalization when position priors are used (similar to
-  // incremental mapper's !use_prior_position condition).
+  // incremental mapper's !HasMetricScale() condition).
   reconstruction_->Normalize();
 
   obs_manager.FilterPoints3DWithLargeReprojectionError(

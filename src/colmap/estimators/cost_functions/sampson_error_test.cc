@@ -1,34 +1,10 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "colmap/estimators/cost_functions/sampson_error.h"
 
+#include "colmap/util/eigen_matchers.h"
+
+#include <Eigen/Geometry>
 #include <gtest/gtest.h>
 
 namespace colmap {
@@ -55,5 +31,60 @@ TEST(SampsonErrorCostFunctor, Nominal) {
   EXPECT_NEAR(residuals[0] * residuals[0], 0.5, 1e-6);
 }
 
+TEST(SampsonError, ScalarPointsMatchJetPoints) {
+  using Jet = ceres::Jet<double, 7>;
+  const Eigen::Quaterniond q(
+      Eigen::AngleAxisd(0.7, Eigen::Vector3d(0.2, -1, 0.5).normalized()));
+  const Eigen::Vector3d t = Eigen::Vector3d(0.6, -0.3, 1.0).normalized();
+  const double pose[7] = {q.x(), q.y(), q.z(), q.w(), t.x(), t.y(), t.z()};
+  Jet pose_jets[7];
+  for (int i = 0; i < 7; ++i) {
+    pose_jets[i] = Jet(pose[i], i);
+  }
+  const Eigen::Matrix<Jet, 3, 3> E = EssentialMatrixFromPoseParams(pose_jets);
+
+  const Eigen::Vector2d point1(0.3, -0.2);
+  const Eigen::Vector2d point2(-0.15, 0.4);
+  const Jet err_scalar = SampsonError<Jet>(E, point1, point2);
+  const Jet err_jet =
+      SampsonError<Jet>(E, point1.cast<Jet>(), point2.cast<Jet>());
+  EXPECT_NEAR(err_scalar.a, err_jet.a, 1e-12);
+  EXPECT_THAT(err_scalar.v, EigenMatrixNear(err_jet.v, 1e-12));
+
+  const Eigen::Vector3d ray1 = Eigen::Vector3d(0.1, 0.2, 1.0).normalized();
+  const Eigen::Vector3d ray2 = Eigen::Vector3d(-0.2, 0.15, 1.0).normalized();
+  const Eigen::Matrix3x2d jac1 =
+      (Eigen::Matrix3x2d() << 1.0, 0.1, 0.05, 1.0, 0.2, -0.1).finished();
+  const Eigen::Matrix3x2d jac2 =
+      (Eigen::Matrix3x2d() << 0.9, -0.05, 0.1, 1.1, -0.1, 0.15).finished();
+  const Jet tangent_scalar =
+      TangentSampsonError<Jet>(E, ray1, jac1, ray2, jac2);
+  const Jet tangent_jet = TangentSampsonError<Jet>(E,
+                                                   ray1.cast<Jet>(),
+                                                   jac1.cast<Jet>(),
+                                                   ray2.cast<Jet>(),
+                                                   jac2.cast<Jet>());
+  EXPECT_NEAR(tangent_scalar.a, tangent_jet.a, 1e-12);
+  EXPECT_THAT(tangent_scalar.v, EigenMatrixNear(tangent_jet.v, 1e-12));
+}
+
+TEST(RelPoseParamsFromRigid3d, RoundTrip) {
+  const Rigid3d pose(Eigen::Quaterniond(Eigen::AngleAxisd(
+                         0.7, Eigen::Vector3d(0.2, -1, 0.5).normalized())),
+                     Eigen::Vector3d(0.6, -0.3, 1.0));
+  const RelPoseParams params = RelPoseParamsFromRigid3d(pose);
+  const Eigen::Vector4d quat_coeffs = pose.rotation().normalized().coeffs();
+  const Eigen::Vector3d unit_translation = pose.translation().normalized();
+  EXPECT_THAT(Eigen::Vector4d(params.head<4>()),
+              EigenMatrixNear(quat_coeffs, 1e-12));
+  EXPECT_THAT(Eigen::Vector3d(params.tail<3>()),
+              EigenMatrixNear(unit_translation, 1e-12));
+
+  const Rigid3d round_trip = Rigid3dFromRelPoseParams(params.data());
+  EXPECT_THAT(Eigen::Vector4d(round_trip.rotation().coeffs()),
+              EigenMatrixNear(quat_coeffs, 1e-12));
+  EXPECT_THAT(Eigen::Vector3d(round_trip.translation()),
+              EigenMatrixNear(unit_translation, 1e-12));
+}
 }  // namespace
 }  // namespace colmap

@@ -1,31 +1,4 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "colmap/exe/mvs.h"
 
@@ -320,47 +293,18 @@ int RunPoissonMesher(int argc, char** argv) {
   return EXIT_SUCCESS;
 }
 
-int RunStereoFuser(int argc, char** argv) {
-  std::filesystem::path workspace_path;
-  std::string input_type = "geometric";
-  std::string workspace_format = "COLMAP";
-  std::string pmvs_option_name = "option-all";
-  std::string output_type = "PLY";
-  std::filesystem::path output_path;
+namespace {
 
-  OptionManager options;
-  options.AddRequiredOption("workspace_path", &workspace_path);
-  options.AddDefaultOption(
-      "workspace_format", &workspace_format, "{COLMAP, PMVS}");
-  options.AddDefaultOption("pmvs_option_name", &pmvs_option_name);
-  options.AddDefaultOption(
-      "input_type", &input_type, "{photometric, geometric}");
-  options.AddDefaultOption("output_type", &output_type, "{BIN, TXT, PLY}");
-  options.AddRequiredOption("output_path", &output_path);
-  options.AddStereoFusionOptions();
-  if (!options.Parse(argc, argv)) {
-    return EXIT_FAILURE;
-  }
-
-  RunStereoFuserImpl(output_path,
-                     workspace_path,
-                     workspace_format,
-                     pmvs_option_name,
-                     input_type,
-                     *options.stereo_fusion,
-                     output_type);
-
-  return EXIT_SUCCESS;
-}
-
-Reconstruction RunStereoFuserImpl(const std::filesystem::path& output_path,
-                                  const std::filesystem::path& workspace_path,
-                                  std::string workspace_format,
-                                  const std::string& pmvs_option_name,
-                                  std::string input_type,
-                                  const mvs::StereoFusionOptions& options,
-                                  std::string output_type,
-                                  std::function<bool()> check_if_stopped) {
+Reconstruction RunStereoFuserInternal(
+    bool return_reconstruction,
+    const std::filesystem::path& output_path,
+    const std::filesystem::path& workspace_path,
+    std::string workspace_format,
+    const std::string& pmvs_option_name,
+    std::string input_type,
+    const mvs::StereoFusionOptions& options,
+    std::string output_type,
+    std::function<bool()> check_if_stopped) {
   StringToLower(&workspace_format);
   THROW_CHECK(workspace_format == "colmap" || workspace_format == "pmvs")
       << "Invalid `workspace_format` " << workspace_format
@@ -390,13 +334,14 @@ Reconstruction RunStereoFuserImpl(const std::filesystem::path& output_path,
 
   Reconstruction reconstruction;
 
-  // read data from sparse reconstruction
-  if (workspace_format == "colmap") {
-    reconstruction.Read(workspace_path / "sparse");
+  // PLY output uses the fuser's points directly. Build a dense reconstruction
+  // only for BIN/TXT output or when the caller needs the return value.
+  if (return_reconstruction || output_type != "ply") {
+    if (workspace_format == "colmap") {
+      reconstruction.Read(workspace_path / "sparse");
+    }
+    reconstruction.ImportPLY(fuser.GetFusedPoints());
   }
-
-  // overwrite sparse point cloud with dense point cloud from fuser
-  reconstruction.ImportPLY(fuser.GetFusedPoints());
 
   std::filesystem::path write_path = output_path;
   if (stopped) {
@@ -433,6 +378,62 @@ Reconstruction RunStereoFuserImpl(const std::filesystem::path& output_path,
   }
 
   return reconstruction;
+}
+
+}  // namespace
+
+Reconstruction RunStereoFuserImpl(const std::filesystem::path& output_path,
+                                  const std::filesystem::path& workspace_path,
+                                  std::string workspace_format,
+                                  const std::string& pmvs_option_name,
+                                  std::string input_type,
+                                  const mvs::StereoFusionOptions& options,
+                                  std::string output_type,
+                                  std::function<bool()> check_if_stopped) {
+  return RunStereoFuserInternal(/*return_reconstruction=*/true,
+                                output_path,
+                                workspace_path,
+                                std::move(workspace_format),
+                                pmvs_option_name,
+                                std::move(input_type),
+                                options,
+                                std::move(output_type),
+                                std::move(check_if_stopped));
+}
+
+int RunStereoFuser(int argc, char** argv) {
+  std::filesystem::path workspace_path;
+  std::string input_type = "geometric";
+  std::string workspace_format = "COLMAP";
+  std::string pmvs_option_name = "option-all";
+  std::string output_type = "PLY";
+  std::filesystem::path output_path;
+
+  OptionManager options;
+  options.AddRequiredOption("workspace_path", &workspace_path);
+  options.AddDefaultOption(
+      "workspace_format", &workspace_format, "{COLMAP, PMVS}");
+  options.AddDefaultOption("pmvs_option_name", &pmvs_option_name);
+  options.AddDefaultOption(
+      "input_type", &input_type, "{photometric, geometric}");
+  options.AddDefaultOption("output_type", &output_type, "{BIN, TXT, PLY}");
+  options.AddRequiredOption("output_path", &output_path);
+  options.AddStereoFusionOptions();
+  if (!options.Parse(argc, argv)) {
+    return EXIT_FAILURE;
+  }
+
+  RunStereoFuserInternal(/*return_reconstruction=*/false,
+                         output_path,
+                         workspace_path,
+                         std::move(workspace_format),
+                         pmvs_option_name,
+                         std::move(input_type),
+                         *options.stereo_fusion,
+                         std::move(output_type),
+                         {});
+
+  return EXIT_SUCCESS;
 }
 
 }  // namespace colmap

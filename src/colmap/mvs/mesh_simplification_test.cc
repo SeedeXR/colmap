@@ -1,31 +1,4 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "colmap/mvs/mesh_simplification.h"
 
@@ -244,6 +217,30 @@ TEST(SimplifyMesh, BoundaryPreservation) {
   options.boundary_weight = 0.0;
   const auto result_none = SimplifyMesh(mesh, options);
   EXPECT_GE(result_high.faces.size() + 5, result_none.faces.size());
+}
+
+TEST(SimplifyMesh, RepeatedEdgesAreNotBoundaries) {
+  auto mesh = CreateTetrahedronMesh();
+  // Three faces now meet at each edge of the duplicated triangle.
+  mesh.faces.push_back(mesh.faces.front());
+
+  MeshSimplificationOptions options;
+  options.target_face_ratio = 0.6;
+  options.num_threads = 1;
+  options.boundary_weight = 0;
+  const auto reference = SimplifyMesh(mesh, options);
+  ASSERT_EQ(reference.vertices.size(), 3);
+
+  options.boundary_weight = 1e6;
+  const auto result = SimplifyMesh(mesh, options);
+
+  EXPECT_EQ(result.faces.size(), reference.faces.size());
+  ASSERT_EQ(result.vertices.size(), reference.vertices.size());
+  for (size_t i = 0; i < reference.vertices.size(); ++i) {
+    EXPECT_EQ(result.vertices[i].x, reference.vertices[i].x);
+    EXPECT_EQ(result.vertices[i].y, reference.vertices[i].y);
+    EXPECT_EQ(result.vertices[i].z, reference.vertices[i].z);
+  }
 }
 
 TEST(SimplifyMesh, SingleTriangle) {

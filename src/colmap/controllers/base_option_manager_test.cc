@@ -1,31 +1,4 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "colmap/controllers/base_option_manager.h"
 
@@ -34,6 +7,8 @@
 #include "colmap/util/testing.h"
 
 #include <fstream>
+#include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -42,6 +17,15 @@ namespace {
 
 // Test enum for AddDefaultEnumOption tests
 MAKE_ENUM_CLASS(TestEnumType, 0, VALUE_A, VALUE_B, VALUE_C);
+
+bool ParseArgs(BaseOptionManager& options, std::vector<std::string> args) {
+  std::vector<char*> argv;
+  argv.reserve(args.size());
+  for (auto& arg : args) {
+    argv.push_back(arg.data());
+  }
+  return options.Parse(argv.size(), argv.data());
+}
 
 TEST(BaseOptionManager, Reset) {
   BaseOptionManager options;
@@ -263,22 +247,14 @@ TEST(BaseOptionManager, ParseWithOptions) {
   const auto database_path = test_dir / "database.db";
   const auto image_path = test_dir / "images";
 
-  // Create argv with additional options
-  const std::vector<std::string> args = {
-      "colmap",
-      "--database_path",
-      database_path.string(),
-      "--image_path",
-      image_path.string(),
-  };
-
-  std::vector<char*> argv;
-  argv.reserve(args.size());
-  for (auto& arg : args) {
-    argv.push_back(const_cast<char*>(arg.c_str()));
-  }
-
-  EXPECT_TRUE(options.Parse(argv.size(), argv.data()));
+  EXPECT_TRUE(ParseArgs(options,
+                        {
+                            "colmap",
+                            "--database_path",
+                            database_path.string(),
+                            "--image_path",
+                            image_path.string(),
+                        }));
 
   // Verify parsed values
   EXPECT_EQ(*options.database_path, database_path);
@@ -290,51 +266,109 @@ TEST(BaseOptionManager, ParseWithProjectPath) {
   const auto config_path = test_dir / "config.ini";
   CreateDirIfNotExists(test_dir / "images");
 
-  // Create and write a config file
-  BaseOptionManager options_write;
-  options_write.AddDatabaseOptions();
-  options_write.AddImageOptions();
+  auto make_options = [](int* int_opt, TestEnumType* enum_opt) {
+    BaseOptionManager opts;
+    opts.AddDatabaseOptions();
+    opts.AddImageOptions();
+    opts.AddDefaultOption("int_option", int_opt);
+    opts.AddDefaultEnumOption(
+        "enum_option", enum_opt, TestEnumTypeToString, TestEnumTypeFromString);
+    return opts;
+  };
 
+  int int_write = 42;
+  TestEnumType enum_write = TestEnumType::VALUE_B;
+  BaseOptionManager options_write = make_options(&int_write, &enum_write);
   *options_write.database_path = test_dir / "database.db";
   *options_write.image_path = test_dir / "images";
   options_write.Write(config_path);
 
-  // Parse using project_path
+  // Parse using project_path alone.
+  int int_read = 0;
+  TestEnumType enum_read = TestEnumType::VALUE_A;
+  BaseOptionManager options = make_options(&int_read, &enum_read);
+  ASSERT_TRUE(
+      ParseArgs(options, {"colmap", "--project_path", config_path.string()}));
+  EXPECT_EQ(*options.database_path, *options_write.database_path);
+  EXPECT_EQ(*options.image_path, *options_write.image_path);
+  EXPECT_EQ(int_read, 42);
+  EXPECT_EQ(enum_read, TestEnumType::VALUE_B);
+
+  // Command-line flags override project-file values (including overriding an
+  // invalid project-file path and resetting an option to its C++ default).
+  *options_write.database_path = test_dir / "missing_dir" / "config.db";
+  options_write.Write(config_path);
+
+  int int_override = 0;
+  TestEnumType enum_override = TestEnumType::VALUE_A;
+  BaseOptionManager options_override =
+      make_options(&int_override, &enum_override);
+  const auto cli_database_path = test_dir / "command_line.db";
+  ASSERT_TRUE(ParseArgs(options_override,
+                        {"colmap",
+                         "--project_path",
+                         config_path.string(),
+                         "--database_path",
+                         cli_database_path.string(),
+                         "--enum_option",
+                         "VALUE_A"}));
+  EXPECT_EQ(*options_override.database_path, cli_database_path);
+  EXPECT_EQ(*options_override.image_path, *options_write.image_path);
+  EXPECT_EQ(int_override, 42);
+  EXPECT_EQ(enum_override, TestEnumType::VALUE_A);
+}
+
+TEST(BaseOptionManager, ParseWithProjectPathSplitOptions) {
+  const auto test_dir = CreateTestDir();
+  const auto config_path = test_dir / "config.ini";
+  CreateDirIfNotExists(test_dir / "images");
+
+  // The project file provides only image_path. The required database_path
+  // is supplied on the command line instead, and int_option appears only
+  // on the command line. Both must be applied by the single merged parse.
+  std::ofstream file(config_path);
+  file << "image_path=" << (test_dir / "images").string() << "\n";
+  file.close();
+
+  int int_option = 0;
+  BaseOptionManager options;
+  options.AddDatabaseOptions();
+  options.AddImageOptions();
+  options.AddDefaultOption("int_option", &int_option);
+
+  const auto cli_database_path = test_dir / "command_line.db";
+  ASSERT_TRUE(ParseArgs(options,
+                        {
+                            "colmap",
+                            "--project_path",
+                            config_path.string(),
+                            "--database_path",
+                            cli_database_path.string(),
+                            "--int_option",
+                            "7",
+                        }));
+  EXPECT_EQ(*options.database_path, cli_database_path);
+  EXPECT_EQ(*options.image_path, test_dir / "images");
+  EXPECT_EQ(int_option, 7);
+}
+
+TEST(BaseOptionManager, ParseWithMissingProjectPathFails) {
+  const auto test_dir = CreateTestDir();
+
   BaseOptionManager options;
   options.AddDatabaseOptions();
   options.AddImageOptions();
 
-  const std::vector<std::string> args = {
-      "colmap",
-      "--project_path",
-      config_path.string(),
-  };
-
-  std::vector<char*> argv;
-  argv.reserve(args.size());
-  for (auto& arg : args) {
-    argv.push_back(const_cast<char*>(arg.c_str()));
-  }
-
-  EXPECT_TRUE(options.Parse(argv.size(), argv.data()));
-
-  // Verify values were loaded from config file
-  EXPECT_EQ(*options.database_path, *options_write.database_path);
-  EXPECT_EQ(*options.image_path, *options_write.image_path);
+  EXPECT_FALSE(ParseArgs(
+      options,
+      {"colmap", "--project_path", (test_dir / "missing.ini").string()}));
 }
 
 TEST(BaseOptionManager, ParseEmptyArguments) {
   BaseOptionManager options;
 
-  const std::vector<std::string> args = {"colmap"};
-  std::vector<char*> argv;
-  argv.reserve(args.size());
-  for (auto& arg : args) {
-    argv.push_back(const_cast<char*>(arg.c_str()));
-  }
-
   // Should succeed with no required options
-  EXPECT_TRUE(options.Parse(argv.size(), argv.data()));
+  EXPECT_TRUE(ParseArgs(options, {"colmap"}));
 }
 
 TEST(BaseOptionManager, ParseUnknownArgumentsFails) {
@@ -345,23 +379,15 @@ TEST(BaseOptionManager, ParseUnknownArgumentsFails) {
 
   const auto database_path = test_dir / "database.db";
 
-  // Create argv with an unknown option
-  const std::vector<std::string> args = {
-      "colmap",
-      "--database_path",
-      database_path.string(),
-      "--unknown_option",
-      "value",
-  };
-
-  std::vector<char*> argv;
-  argv.reserve(args.size());
-  for (auto& arg : args) {
-    argv.push_back(const_cast<char*>(arg.c_str()));
-  }
-
   // Should return false when encountering unknown option
-  EXPECT_FALSE(options.Parse(argv.size(), argv.data()));
+  EXPECT_FALSE(ParseArgs(options,
+                         {
+                             "colmap",
+                             "--database_path",
+                             database_path.string(),
+                             "--unknown_option",
+                             "value",
+                         }));
 }
 
 // Helper class to test enum options through BaseOptionManager
@@ -384,14 +410,7 @@ TEST(BaseOptionManager, EnumOptionDefaultValue) {
   EXPECT_EQ(options.test_enum_value, TestEnumType::VALUE_A);
 
   // Parse with no enum option specified
-  const std::vector<std::string> args = {"test"};
-  std::vector<char*> argv;
-  argv.reserve(args.size());
-  for (auto& arg : args) {
-    argv.push_back(const_cast<char*>(arg.c_str()));
-  }
-
-  EXPECT_TRUE(options.Parse(argv.size(), argv.data()));
+  EXPECT_TRUE(ParseArgs(options, {"test"}));
 
   // Should still be default value
   EXPECT_EQ(options.test_enum_value, TestEnumType::VALUE_A);
@@ -401,14 +420,7 @@ TEST(BaseOptionManager, EnumOptionParseFromCommandLine) {
   TestEnumOptionManager options;
 
   // Parse with enum option set to VALUE_B
-  const std::vector<std::string> args = {"test", "--test_enum", "VALUE_B"};
-  std::vector<char*> argv;
-  argv.reserve(args.size());
-  for (auto& arg : args) {
-    argv.push_back(const_cast<char*>(arg.c_str()));
-  }
-
-  EXPECT_TRUE(options.Parse(argv.size(), argv.data()));
+  EXPECT_TRUE(ParseArgs(options, {"test", "--test_enum", "VALUE_B"}));
 
   // Should be VALUE_B after parsing
   EXPECT_EQ(options.test_enum_value, TestEnumType::VALUE_B);
@@ -418,14 +430,7 @@ TEST(BaseOptionManager, EnumOptionParseFromCommandLineValueC) {
   TestEnumOptionManager options;
 
   // Parse with enum option set to VALUE_C
-  const std::vector<std::string> args = {"test", "--test_enum", "VALUE_C"};
-  std::vector<char*> argv;
-  argv.reserve(args.size());
-  for (auto& arg : args) {
-    argv.push_back(const_cast<char*>(arg.c_str()));
-  }
-
-  EXPECT_TRUE(options.Parse(argv.size(), argv.data()));
+  EXPECT_TRUE(ParseArgs(options, {"test", "--test_enum", "VALUE_C"}));
 
   // Should be VALUE_C after parsing
   EXPECT_EQ(options.test_enum_value, TestEnumType::VALUE_C);
@@ -435,16 +440,8 @@ TEST(BaseOptionManager, EnumOptionInvalidValue) {
   TestEnumOptionManager options;
 
   // Parse with invalid enum value
-  const std::vector<std::string> args = {
-      "test", "--test_enum", "INVALID_VALUE"};
-  std::vector<char*> argv;
-  argv.reserve(args.size());
-  for (auto& arg : args) {
-    argv.push_back(const_cast<char*>(arg.c_str()));
-  }
-
   // Should fail due to invalid enum value
-  EXPECT_FALSE(options.Parse(argv.size(), argv.data()));
+  EXPECT_FALSE(ParseArgs(options, {"test", "--test_enum", "INVALID_VALUE"}));
 }
 
 // Helper class to test enum options with non-default initial value
@@ -468,14 +465,7 @@ TEST(BaseOptionManager, EnumOptionNonDefaultInitialValue) {
   EXPECT_EQ(options.test_enum_value, TestEnumType::VALUE_B);
 
   // Parse with no enum option specified
-  const std::vector<std::string> args = {"test"};
-  std::vector<char*> argv;
-  argv.reserve(args.size());
-  for (auto& arg : args) {
-    argv.push_back(const_cast<char*>(arg.c_str()));
-  }
-
-  EXPECT_TRUE(options.Parse(argv.size(), argv.data()));
+  EXPECT_TRUE(ParseArgs(options, {"test"}));
 
   // Should still be VALUE_B (the initial value)
   EXPECT_EQ(options.test_enum_value, TestEnumType::VALUE_B);
@@ -489,14 +479,7 @@ TEST(BaseOptionManager, LogOptions) {
                             bool expect_stderr,
                             bool expect_stdout,
                             bool expect_stderr_and_file) {
-    const std::vector<std::string> args = {"colmap", "--log_target", output};
-    std::vector<char*> argv;
-    argv.reserve(args.size());
-    for (const auto& arg : args) {
-      argv.push_back(const_cast<char*>(arg.c_str()));
-    }
-
-    EXPECT_TRUE(options.Parse(argv.size(), argv.data()));
+    EXPECT_TRUE(ParseArgs(options, {"colmap", "--log_target", output}));
     EXPECT_EQ(FLAGS_logtostderr, expect_stderr);
 #if COLMAP_GLOG_HAS_STDOUT_SUPPORT
     EXPECT_EQ(FLAGS_logtostdout, expect_stdout);

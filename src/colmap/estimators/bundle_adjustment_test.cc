@@ -1,45 +1,18 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "colmap/estimators/bundle_adjustment.h"
 
 #include "colmap/estimators/bundle_adjustment_ceres.h"
 #include "colmap/geometry/rigid3_matchers.h"
-#include "colmap/scene/database.h"
 #include "colmap/scene/reconstruction_matchers.h"
 #include "colmap/scene/synthetic.h"
 #include "colmap/sensor/models.h"
-#include "colmap/util/testing.h"
 
 #ifdef CASPAR_ENABLED
 #include "colmap/util/cuda.h"
 #endif
+
+#include <limits>
 
 #include <gtest/gtest.h>
 
@@ -114,21 +87,31 @@ TEST(BundleAdjustmentOptions, Copy) {
   EXPECT_NE(options.ceres.get(), copy.ceres.get());
 }
 
-TEST(PosePriorBundleAdjustmentOptions, Copy) {
-  PosePriorBundleAdjustmentOptions options;
-  options.prior_position_fallback_stddev = 2.5;
-  options.alignment_ransac_options.max_error = 1.0;
-  options.ceres->prior_position_loss_scale = 0.42;
+TEST(BundleAdjustmentOptions, PriorCheck) {
+  BundleAdjustmentOptions options;
+  EXPECT_TRUE(options.Check());
 
-  PosePriorBundleAdjustmentOptions copy = options;
+  options.pose_prior.position_stddev = Eigen::Vector3d(0.0, 1.0, 1.0);
+  EXPECT_FALSE(options.pose_prior.Check());
+  EXPECT_FALSE(options.Check());
 
-  // Verify fields are copied
-  EXPECT_EQ(copy.prior_position_fallback_stddev, 2.5);
-  EXPECT_EQ(copy.alignment_ransac_options.max_error, 1.0);
-  EXPECT_EQ(copy.ceres->prior_position_loss_scale, 0.42);
+  options.pose_prior.position_stddev =
+      Eigen::Vector3d(1.0, std::numeric_limits<double>::quiet_NaN(), 1.0);
+  EXPECT_FALSE(options.pose_prior.Check());
+  EXPECT_FALSE(options.Check());
 
-  // Verify deep copy of shared_ptr (different pointer instances)
-  EXPECT_NE(options.ceres.get(), copy.ceres.get());
+  options.pose_prior.position_stddev = Eigen::Vector3d::Ones();
+  EXPECT_TRUE(options.pose_prior.Check());
+  EXPECT_TRUE(options.Check());
+
+  options.pose_prior.use_position = true;
+  options.backend = BundleAdjustmentBackend::CASPAR;
+  EXPECT_FALSE(options.Check());
+  options.backend = BundleAdjustmentBackend::CERES;
+  EXPECT_TRUE(options.Check());
+
+  options.ceres->prior_position_loss_scale = 0.0;
+  EXPECT_FALSE(options.Check());
 }
 
 TEST(BundleAdjustmentSummary, IsSolutionUsable) {
@@ -319,17 +302,6 @@ TEST(BundleAdjustmentConfig, IgnoredPoints) {
   EXPECT_FALSE(config.IsIgnoredPoint(2));
 }
 
-TEST(BundleAdjustmentConfig, FixGauge) {
-  BundleAdjustmentConfig config;
-  EXPECT_EQ(config.FixedGauge(), BundleAdjustmentGauge::UNSPECIFIED);
-
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
-  EXPECT_EQ(config.FixedGauge(), BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
-
-  config.FixGauge(BundleAdjustmentGauge::THREE_POINTS);
-  EXPECT_EQ(config.FixedGauge(), BundleAdjustmentGauge::THREE_POINTS);
-}
-
 TEST(BundleAdjustmentConfig, Images) {
   BundleAdjustmentConfig config;
   config.AddImage(5);
@@ -387,7 +359,6 @@ TEST_P(BundleAdjusterBackendTest, Nominal) {
   for (const image_t image_id : reconstruction.RegImageIds()) {
     config.AddImage(image_id);
   }
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
   BundleAdjustmentOptions options;
   options.backend = GetParam();
@@ -434,7 +405,6 @@ TEST_P(BundleAdjusterBackendTest, NominalMultiCameraRigConstantSensorFromRig) {
   for (const image_t image_id : reconstruction.RegImageIds()) {
     config.AddImage(image_id);
   }
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
   BundleAdjustmentOptions options;
   options.backend = GetParam();
@@ -467,7 +437,6 @@ TEST_P(BundleAdjusterBackendTest, TwoView) {
   BundleAdjustmentConfig config;
   config.AddImage(1);
   config.AddImage(2);
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
   BundleAdjustmentOptions options;
   options.backend = GetParam();
@@ -476,8 +445,10 @@ TEST_P(BundleAdjusterBackendTest, TwoView) {
   ASSERT_TRUE(summary->IsSolutionUsable());
   EXPECT_EQ(summary->num_residuals, 400);
 
-  ExpectConstantCamFromWorld(reconstruction.Image(1),
+  ExpectVariableCamFromWorld(reconstruction.Image(1),
                              orig_reconstruction.Image(1));
+  ExpectVariableCamFromWorld(reconstruction.Image(2),
+                             orig_reconstruction.Image(2));
   for (const auto& [point3D_id, point3D] : reconstruction.Points3D()) {
     ExpectVariablePoint(point3D, orig_reconstruction.Point3D(point3D_id));
   }
@@ -584,7 +555,6 @@ TEST_P(BundleAdjusterBackendTest, MinimumTrackLength) {
   for (const image_t image_id : reconstruction.RegImageIds()) {
     config.AddImage(image_id);
   }
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
   BundleAdjustmentOptions options;
   options.backend = GetParam();
@@ -621,7 +591,6 @@ TEST_P(BundleAdjusterBackendTest, MinimumTrackLengthWithExternalObservations) {
   for (const auto& [point3D_id, _] : reconstruction.Points3D()) {
     config.AddVariablePoint(point3D_id);
   }
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
   BundleAdjustmentOptions options;
   options.backend = GetParam();
@@ -657,7 +626,6 @@ TEST_P(BundleAdjusterBackendTest, ConstantPoints) {
   config.AddImage(2);
   config.AddConstantPoint(constant_point3D_id1);
   config.AddConstantPoint(constant_point3D_id2);
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
   BundleAdjustmentOptions options;
   options.backend = GetParam();
@@ -724,7 +692,7 @@ TEST_P(BundleAdjusterBackendTest, VariableImage) {
   config.AddImage(1);
   config.AddImage(2);
   config.AddImage(3);
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
+  config.SetConstantRigFromWorldPose(1);
 
   BundleAdjustmentOptions options;
   options.backend = GetParam();
@@ -735,8 +703,45 @@ TEST_P(BundleAdjusterBackendTest, VariableImage) {
 
   ExpectConstantCamFromWorld(reconstruction.Image(1),
                              orig_reconstruction.Image(1));
+  ExpectVariableCamFromWorld(reconstruction.Image(2),
+                             orig_reconstruction.Image(2));
   ExpectVariableCamFromWorld(reconstruction.Image(3),
                              orig_reconstruction.Image(3));
+  for (const auto& [point3D_id, point3D] : reconstruction.Points3D()) {
+    ExpectVariablePoint(point3D, orig_reconstruction.Point3D(point3D_id));
+  }
+}
+
+TEST_P(BundleAdjusterBackendTest, ConstantRigFromWorld) {
+  Reconstruction reconstruction;
+  SyntheticDatasetOptions synthetic_dataset_options;
+  synthetic_dataset_options.num_rigs = 3;
+  synthetic_dataset_options.num_cameras_per_rig = 1;
+  synthetic_dataset_options.num_frames_per_rig = 1;
+  synthetic_dataset_options.num_points3D = 100;
+  SynthesizeDataset(synthetic_dataset_options, &reconstruction);
+  SyntheticNoiseOptions synthetic_noise_options;
+  synthetic_noise_options.point2D_stddev = 1;
+  SynthesizeNoise(synthetic_noise_options, &reconstruction);
+  const Reconstruction orig_reconstruction = reconstruction;
+
+  BundleAdjustmentConfig config;
+  config.AddImage(1);
+  config.AddImage(2);
+  config.AddImage(3);
+
+  BundleAdjustmentOptions options;
+  options.backend = GetParam();
+  options.refine_rig_from_world = false;
+  const auto summary =
+      CreateDefaultBundleAdjuster(options, config, reconstruction)->Solve();
+  ASSERT_TRUE(summary->IsSolutionUsable());
+  EXPECT_EQ(summary->num_residuals, 600);
+
+  for (const image_t image_id : {1, 2, 3}) {
+    ExpectConstantCamFromWorld(reconstruction.Image(image_id),
+                               orig_reconstruction.Image(image_id));
+  }
   for (const auto& [point3D_id, point3D] : reconstruction.Points3D()) {
     ExpectVariablePoint(point3D, orig_reconstruction.Point3D(point3D_id));
   }
@@ -758,7 +763,6 @@ TEST_P(BundleAdjusterBackendTest, ConstantFocalLengthAndExtraParams) {
   BundleAdjustmentConfig config;
   config.AddImage(1);
   config.AddImage(2);
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
   BundleAdjustmentOptions options;
   options.backend = GetParam();
@@ -796,7 +800,6 @@ TEST_P(BundleAdjusterBackendTest, VariablePrincipalPoint) {
   BundleAdjustmentConfig config;
   config.AddImage(1);
   config.AddImage(2);
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
   BundleAdjustmentOptions options;
   options.backend = GetParam();
@@ -835,7 +838,6 @@ TEST_P(BundleAdjusterBackendTest, IgnorePoint) {
   config.AddImage(1);
   config.AddImage(2);
   config.IgnorePoint(42);
-  config.FixGauge(BundleAdjustmentGauge::TWO_CAMS_FROM_WORLD);
 
   BundleAdjustmentOptions options;
   options.backend = GetParam();
@@ -850,75 +852,6 @@ TEST_P(BundleAdjusterBackendTest, IgnorePoint) {
 INSTANTIATE_TEST_SUITE_P(BundleAdjusterBackends,
                          BundleAdjusterBackendTest,
                          ::testing::ValuesIn(BundleAdjustmentBackends()));
-
-// Parameterized test for generic PosePriorBundleAdjuster interface across
-// backends.
-class PosePriorBundleAdjusterBackendTest
-    : public ::testing::TestWithParam<BundleAdjustmentBackend> {};
-
-TEST_P(PosePriorBundleAdjusterBackendTest, Nominal) {
-  Reconstruction gt_reconstruction;
-  SyntheticDatasetOptions synthetic_dataset_options;
-  synthetic_dataset_options.num_rigs = 1;
-  synthetic_dataset_options.num_cameras_per_rig = 1;
-  synthetic_dataset_options.num_frames_per_rig = 7;
-  synthetic_dataset_options.num_points3D = 100;
-  synthetic_dataset_options.prior_position = true;
-  const auto database_path = CreateTestDir() / "database.db";
-  auto database = Database::Open(database_path);
-  SynthesizeDataset(
-      synthetic_dataset_options, &gt_reconstruction, database.get());
-
-  Reconstruction reconstruction = gt_reconstruction;
-
-  SyntheticNoiseOptions synthetic_noise_options;
-  synthetic_noise_options.point2D_stddev = 0.5;
-  synthetic_noise_options.point3D_stddev = 0.1;
-  synthetic_noise_options.rig_from_world_rotation_stddev = 0.5;
-  synthetic_noise_options.rig_from_world_translation_stddev = 0.1;
-  synthetic_noise_options.prior_position_stddev = 0.05;
-  SynthesizeNoise(synthetic_noise_options, &reconstruction);
-
-  std::vector<PosePrior> pose_priors = database->ReadAllPosePriors();
-
-  BundleAdjustmentConfig config;
-  for (const frame_t frame_id : reconstruction.RegFrameIds()) {
-    const Frame& frame = reconstruction.Frame(frame_id);
-    for (const data_t& data_id : frame.ImageIds()) {
-      config.AddImage(data_id.id);
-    }
-  }
-
-  BundleAdjustmentOptions options;
-  options.backend = GetParam();
-
-  PosePriorBundleAdjustmentOptions prior_options;
-  prior_options.alignment_ransac_options.random_seed = 0;
-
-  std::unique_ptr<BundleAdjuster> bundle_adjuster =
-      CreatePosePriorBundleAdjuster(
-          options, prior_options, config, pose_priors, reconstruction);
-
-  // Test abstract interface accessors
-  EXPECT_EQ(bundle_adjuster->Options().backend, GetParam());
-  EXPECT_EQ(bundle_adjuster->Config().NumImages(), 7);
-
-  // Solve and verify through abstract interface
-  const auto summary = bundle_adjuster->Solve();
-  EXPECT_TRUE(summary->IsSolutionUsable());
-  EXPECT_GT(summary->num_residuals, 0);
-
-  EXPECT_THAT(gt_reconstruction,
-              ReconstructionNear(reconstruction,
-                                 /*max_rotation_error_deg=*/0.1,
-                                 /*max_proj_center_error=*/0.1,
-                                 /*max_scale_error=*/std::nullopt,
-                                 /*num_obs_tolerance=*/0.02));
-}
-
-INSTANTIATE_TEST_SUITE_P(PosePriorBundleAdjusterBackends,
-                         PosePriorBundleAdjusterBackendTest,
-                         ::testing::Values(BundleAdjustmentBackend::CERES));
 
 }  // namespace
 }  // namespace colmap

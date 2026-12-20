@@ -1,31 +1,4 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "colmap/exe/sfm.h"
 
@@ -36,6 +9,7 @@
 #include "colmap/controllers/mapper_selection.h"
 #include "colmap/controllers/option_manager.h"
 #include "colmap/controllers/rotation_averaging.h"
+#include "colmap/controllers/single_view_calibration.h"
 #include "colmap/estimators/bundle_adjustment.h"
 #include "colmap/estimators/solvers/similarity_transform.h"
 #include "colmap/estimators/view_graph_calibration.h"
@@ -65,22 +39,6 @@ ExtractExistingImages(const Reconstruction& reconstruction) {
         reconstruction.Image(image_id).ProjectionCenter());
   }
   return {std::move(fixed_image_ids), std::move(orig_fixed_image_positions)};
-}
-
-void UpdateDatabasePosePriorsCovariance(
-    const std::filesystem::path& database_path,
-    const Eigen::Matrix3d& covariance) {
-  auto database = Database::Open(database_path);
-  DatabaseTransaction database_transaction(database.get());
-
-  LOG(INFO)
-      << "Setting up database pose priors with the same covariance matrix: \n"
-      << covariance << '\n';
-
-  for (auto& pose_prior : database->ReadAllPosePriors()) {
-    pose_prior.position_covariance = covariance;
-    database->UpdatePosePrior(pose_prior);
-  }
 }
 
 }  // namespace
@@ -114,12 +72,18 @@ int RunAutomaticReconstructor(int argc, char** argv) {
                            &reconstruction_options.single_camera_per_folder);
   options.AddDefaultOption("camera_params",
                            &reconstruction_options.camera_params);
+  options.AddDefaultOption("refine_intrinsics",
+                           &reconstruction_options.refine_intrinsics);
   options.AddDefaultOption("extraction", &reconstruction_options.extraction);
+  options.AddDefaultOption("single_view_calibration",
+                           &reconstruction_options.single_view_calibration);
   options.AddDefaultOption("matching", &reconstruction_options.matching);
   options.AddDefaultOption("sparse", &reconstruction_options.sparse);
   options.AddDefaultOption("dense", &reconstruction_options.dense);
   options.AddDefaultOption(
-      "feature", &feature, "{sift, aliked, loma, loma128}");
+      "feature", &feature, "{sift, aliked, loma, loma128, flexglue}");
+  options.AddDefaultOption("max_num_features",
+                           &reconstruction_options.max_num_features);
   options.AddDefaultOption(
       "mapper", &mapper, "{incremental, hierarchical, global, auto}");
   options.AddDefaultOption("mesher", &mesher, "{poisson, delaunay}");
@@ -193,6 +157,7 @@ int RunBundleAdjuster(int argc, char** argv) {
   std::filesystem::path output_path;
 
   OptionManager options;
+  options.AddDefaultOption("database_path", options.database_path.get());
   options.AddRequiredOption("input_path", &input_path);
   options.AddRequiredOption("output_path", &output_path);
   options.AddBundleAdjustmentOptions();
@@ -207,6 +172,13 @@ int RunBundleAdjuster(int argc, char** argv) {
 
   if (!ExistsDir(output_path)) {
     LOG(ERROR) << "`output_path` is not a directory";
+    return EXIT_FAILURE;
+  }
+
+  if (options.bundle_adjustment->pose_prior.use_position &&
+      (options.database_path->empty() || !ExistsFile(*options.database_path))) {
+    LOG(ERROR) << "`database_path` must be an existing file when "
+                  "`BundleAdjustment.use_prior_position` is enabled";
     return EXIT_FAILURE;
   }
 
@@ -578,81 +550,42 @@ int RunHierarchicalMapper(int argc, char** argv) {
 }
 
 int RunPosePriorMapper(int argc, char** argv) {
-  std::filesystem::path input_path;
-  std::filesystem::path output_path;
+  LOG(WARNING) << "pose_prior_mapper is deprecated; use "
+                  "'colmap mapper --Mapper.use_prior_position 1' instead.";
 
-  bool overwrite_priors_covariance = false;
-  double prior_position_std_x = 1.;
-  double prior_position_std_y = 1.;
-  double prior_position_std_z = 1.;
-
-  OptionManager options;
-  options.AddDatabaseOptions();
-  options.AddImageOptions();
-  options.AddDefaultOption("input_path", &input_path);
-  options.AddRequiredOption("output_path", &output_path);
-  options.AddMapperOptions();
-
-  options.mapper->use_prior_position = true;
-
-  options.AddDefaultOption(
-      "overwrite_priors_covariance",
-      &overwrite_priors_covariance,
-      "Priors covariance read from database. If true, overwrite the priors "
-      "covariance using the following prior_position_std_... options");
-  options.AddDefaultOption("prior_position_std_x", &prior_position_std_x);
-  options.AddDefaultOption("prior_position_std_y", &prior_position_std_y);
-  options.AddDefaultOption("prior_position_std_z", &prior_position_std_z);
-  options.AddDefaultOption("use_robust_loss_on_prior_position",
-                           &options.mapper->use_robust_loss_on_prior_position);
-  options.AddDefaultOption("prior_position_loss_scale",
-                           &options.mapper->prior_position_loss_scale);
-  if (!options.Parse(argc, argv)) {
-    return EXIT_FAILURE;
-  }
-
-  if (!ExistsDir(output_path)) {
-    LOG(ERROR) << "`output_path` is not a directory.";
-    return EXIT_FAILURE;
-  }
-
-  if (overwrite_priors_covariance) {
-    const Eigen::Matrix3d covariance =
-        Eigen::Vector3d(
-            prior_position_std_x, prior_position_std_y, prior_position_std_z)
-            .cwiseAbs2()
-            .asDiagonal();
-    UpdateDatabasePosePriorsCovariance(*options.database_path, covariance);
-  }
-
-  auto reconstruction_manager = std::make_shared<ReconstructionManager>();
-  if (input_path != "") {
-    if (!ExistsDir(input_path)) {
-      LOG(ERROR) << "`input_path` is not a directory.";
-      return EXIT_FAILURE;
-    }
-    reconstruction_manager->Read(input_path);
-  }
-
-  if (!RunIncrementalMapperImpl(*options.database_path,
-                                *options.image_path,
-                                output_path,
-                                options.mapper,
-                                reconstruction_manager)) {
-    return EXIT_FAILURE;
-  }
-
-  if (input_path.empty()) {
-    for (size_t i = 0; i < reconstruction_manager->Size(); ++i) {
-      const auto reconstruction_path = output_path / std::to_string(i);
-      options.Write(reconstruction_path / "project.ini");
+  const std::pair<std::string, std::string> kRenamedOptions[] = {
+      {"--overwrite_priors_covariance",
+       "--Mapper.overwrite_prior_position_covariance"},
+      {"--prior_position_std_x", "--Mapper.prior_position_stddev_x"},
+      {"--prior_position_std_y", "--Mapper.prior_position_stddev_y"},
+      {"--prior_position_std_z", "--Mapper.prior_position_stddev_z"},
+      {"--use_robust_loss_on_prior_position",
+       "--Mapper.use_robust_loss_on_prior_position"},
+      {"--prior_position_loss_scale", "--Mapper.prior_position_loss_scale"},
+  };
+  const std::string kUsePriorPosition = "--Mapper.use_prior_position";
+  std::vector<std::string> args(argv, argv + argc);
+  bool has_use_prior_position = false;
+  for (std::string& arg : args) {
+    const std::string name = arg.substr(0, arg.find('='));
+    has_use_prior_position |= name == kUsePriorPosition;
+    for (const auto& [old_name, new_name] : kRenamedOptions) {
+      if (name == old_name) {
+        arg.replace(0, name.size(), new_name);
+      }
     }
   }
+  // Specifying an option twice is an error.
+  if (!has_use_prior_position) {
+    args.push_back(kUsePriorPosition + "=1");
+  }
 
-  // An interrupted (but partially saved) run is reported with the signal's exit
-  // code centrally in main() (see exe/colmap.cc); here we just report success on
-  // the work that was written.
-  return EXIT_SUCCESS;
+  std::vector<char*> mapper_argv;
+  mapper_argv.reserve(args.size());
+  for (std::string& arg : args) {
+    mapper_argv.push_back(arg.data());
+  }
+  return RunMapper(mapper_argv.size(), mapper_argv.data());
 }
 
 int RunPointFiltering(int argc, char** argv) {
@@ -867,6 +800,16 @@ int RunViewGraphCalibrator(int argc, char** argv) {
   options.AddDefaultOption("max_calibration_error",
                            &calibration_options.max_calibration_error,
                            "Maximum calibration error for an image pair");
+  options.AddDefaultOption(
+      "min_num_inliers",
+      &calibration_options.min_num_inliers,
+      "Minimum number of inliers for an image pair to be optimized");
+  options.AddDefaultOption("warmup_loss_function_scale",
+                           &calibration_options.warmup_loss_function_scale,
+                           "Scale of the Cauchy loss in the warm-up stage");
+  options.AddDefaultOption("loss_function_scale",
+                           &calibration_options.loss_function_scale,
+                           "Scale of the Tukey loss in the final stage");
   options.AddDefaultOption("relpose_max_error",
                            &calibration_options.relpose_max_error,
                            "Maximum error for relative pose re-estimation");
@@ -889,6 +832,34 @@ int RunViewGraphCalibrator(int argc, char** argv) {
   }
 
   LOG(INFO) << "View graph calibration completed successfully";
+  return EXIT_SUCCESS;
+}
+
+int RunSingleViewCalibrator(int argc, char** argv) {
+  std::filesystem::path image_list_path;
+
+  OptionManager options;
+  options.AddDatabaseOptions();
+  options.AddImageOptions();
+  options.AddDefaultOption("image_list_path", &image_list_path);
+  options.AddSingleViewCalibrationOptions();
+  if (!options.Parse(argc, argv)) {
+    return EXIT_FAILURE;
+  }
+
+  std::vector<std::string> image_names;
+  if (!image_list_path.empty()) {
+    image_names = ReadTextFileLines(image_list_path);
+  }
+
+  auto calibrator =
+      CreateSingleViewCalibrationController(*options.database_path,
+                                            *options.image_path,
+                                            *options.single_view_calibration,
+                                            image_names);
+  calibrator->Start();
+  calibrator->Wait();
+
   return EXIT_SUCCESS;
 }
 

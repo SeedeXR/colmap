@@ -1,31 +1,4 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "colmap/estimators/two_view_geometry.h"
 
@@ -477,7 +450,7 @@ TEST(EstimateTwoViewGeometry, UncalibratedFisheyeIsDegenerate) {
   const TwoViewGeometryTestData test_data =
       CreateTwoViewGeometryTestData(synthetic_dataset_options);
   ASSERT_TRUE(test_data.camera1.IsPerspectiveFisheye());
-  ASSERT_FALSE(test_data.camera1.has_prior_focal_length);
+  ASSERT_FALSE(test_data.camera1.HasPriorFocalLength());
 
   // Without a focal length prior the only remaining model is the fundamental
   // matrix, which assumes a pinhole projection that a fisheye camera does not
@@ -509,7 +482,7 @@ TEST(EstimateTwoViewGeometry, CalibratedFisheyeIsEstimated) {
   const TwoViewGeometryTestData test_data =
       CreateTwoViewGeometryTestData(synthetic_dataset_options);
   ASSERT_TRUE(test_data.camera1.IsPerspectiveFisheye());
-  ASSERT_TRUE(test_data.camera1.has_prior_focal_length);
+  ASSERT_TRUE(test_data.camera1.HasPriorFocalLength());
 
   // With a known focal length the calibrated path applies, which works on
   // bearing vectors and is therefore valid for fisheye cameras.
@@ -663,6 +636,62 @@ TEST(EstimateTwoViewGeometry, PanoramicWithFisheyeCameraIsDetected) {
   EXPECT_GE(geometry.inlier_matches.size(), test_data.matches.size() / 2);
 }
 
+// A pure-rotation pair seen by a zero-distortion fisheye camera. The fisheye
+// projection is non-linear even with zero coefficients, so the homography must
+// be estimated on bearing rays; routing by IsUndistorted alone would send this
+// pair to the pixel estimator, where no homography fits. A dedicated wide
+// field-of-view scene is built here rather than using SynthesizeDataset, whose
+// points sit near the optical axis where fisheye and pinhole projections
+// nearly agree.
+TEST(EstimateTwoViewGeometry, PanoramicWithUndistortedFisheyeCameraIsDetected) {
+  SetPRNGSeed(42);
+  Camera camera = Camera::CreateFromModelId(
+      /*camera_id=*/1,
+      OpenCVFisheyeCameraModel::model_id,
+      /*focal_length=*/500.0,
+      /*width=*/2048,
+      /*height=*/2048);
+  camera.source = CameraSource::USER;
+  ASSERT_TRUE(camera.IsPerspectiveFisheye());
+  ASSERT_TRUE(camera.IsUndistorted());
+
+  const Rigid3d cam2_from_cam1(Eigen::Quaterniond(Eigen::AngleAxisd(
+                                   DegToRad(20.0), Eigen::Vector3d::UnitY())),
+                               Eigen::Vector3d::Zero());
+
+  std::vector<Eigen::Vector2d> points1;
+  std::vector<Eigen::Vector2d> points2;
+  FeatureMatches matches;
+  while (points1.size() < 200) {
+    // Bearing within ~60 degrees of the optical axis.
+    Eigen::Vector3d dir = RandomEigenVectord<3>();
+    dir.z() = std::abs(dir.z()) + 0.5;
+    const Eigen::Vector3d point_in_cam1 = 5.0 * dir.normalized();
+    const Eigen::Vector3d point_in_cam2 = cam2_from_cam1 * point_in_cam1;
+    if (point_in_cam2.z() < 0.5) {
+      continue;
+    }
+    const std::optional<Eigen::Vector2d> xy1 = camera.ImgFromCam(point_in_cam1);
+    const std::optional<Eigen::Vector2d> xy2 = camera.ImgFromCam(point_in_cam2);
+    if (!xy1.has_value() || !xy2.has_value()) {
+      continue;
+    }
+    const point2D_t idx = static_cast<point2D_t>(points1.size());
+    points1.push_back(*xy1);
+    points2.push_back(*xy2);
+    matches.emplace_back(idx, idx);
+  }
+
+  TwoViewGeometryOptions two_view_geometry_options;
+  two_view_geometry_options.ransac_options.random_seed = 42;
+  two_view_geometry_options.compute_relative_pose = true;
+  const TwoViewGeometry geometry = EstimateTwoViewGeometry(
+      camera, points1, camera, points2, matches, two_view_geometry_options);
+  EXPECT_EQ(geometry.config, TwoViewGeometry::ConfigurationType::PANORAMIC);
+  EXPECT_TRUE(geometry.H.has_value());
+  EXPECT_GE(geometry.inlier_matches.size(), matches.size() / 2);
+}
+
 TEST(EstimateTwoViewGeometry, SharedFocal) {
   // A single shared, uncalibrated, pinhole-projection camera observed from two
   // frames routes to the shared-focal solver, which jointly recovers the
@@ -680,8 +709,8 @@ TEST(EstimateTwoViewGeometry, SharedFocal) {
        {SimplePinholeCameraModel::model_id, PinholeCameraModel::model_id}) {
     Camera camera = Camera::CreateFromModelId(
         /*camera_id=*/1, model_id, kFocal, /*width=*/2048, /*height=*/2048);
-    camera.has_prior_focal_length = false;
-    ASSERT_FALSE(camera.has_prior_focal_length);
+    camera.source = CameraSource::GUESS;
+    ASSERT_FALSE(camera.HasPriorFocalLength());
     ASSERT_TRUE(camera.IsPerspective());
 
     // Ground-truth relative pose with a unit baseline and a bounded rotation so
@@ -747,6 +776,9 @@ TEST(EstimateTwoViewGeometry, SharedFocal) {
     // FocalLengthX() so both the single-focal (SIMPLE_PINHOLE) and two-focal
     // (PINHOLE, fx == fy) models are handled; FocalLength() rejects the latter.
     EXPECT_NEAR(geometry.camera1->FocalLengthX(), kFocal, 0.05 * kFocal);
+    ASSERT_TRUE(geometry.F.has_value());
+    EXPECT_TRUE(geometry.F->allFinite());
+    EXPECT_NEAR(geometry.F->norm(), 1.0, 1e-12);
 
     // The recovered relative pose should match the ground truth: rotation
     // exactly, translation up to scale (the essential matrix fixes only the
@@ -759,6 +791,62 @@ TEST(EstimateTwoViewGeometry, SharedFocal) {
                             /*rtol=*/1e-2,
                             /*ttol=*/1e-1));
   }
+}
+
+TEST(EstimateTwoViewGeometry, SharedFocalParallelAxesNormalizesF) {
+  // Near-parallel lateral motion leaves the shared focal unidentifiable, so
+  // refinement can walk log_f to extreme values. The exposed fundamental matrix
+  // must stay finite and unit-normalized rather than overflowing K^-1.
+  SetPRNGSeed(42);
+  const double kFocal = 700.0;
+  Camera camera = Camera::CreateFromModelId(
+      /*camera_id=*/1,
+      PinholeCameraModel::model_id,
+      kFocal,
+      /*width=*/1226,
+      /*height=*/370);
+  camera.source = CameraSource::GUESS;
+
+  const Rigid3d cam2_from_cam1(Eigen::Quaterniond(Eigen::AngleAxisd(
+                                   DegToRad(0.2), Eigen::Vector3d::UnitY())),
+                               Eigen::Vector3d(1.5, 0.0, 0.0));
+  ASSERT_FALSE(
+      RelativePoseSharedFocalEstimator::IsFocalIdentifiable(cam2_from_cam1));
+
+  std::vector<Eigen::Vector2d> points1;
+  std::vector<Eigen::Vector2d> points2;
+  FeatureMatches matches;
+  while (points1.size() < 200) {
+    const Eigen::Vector3d point_in_cam1(RandomUniformReal<double>(-4.0, 4.0),
+                                        RandomUniformReal<double>(-1.5, 1.5),
+                                        RandomUniformReal<double>(4.5, 25.0));
+    const Eigen::Vector3d point_in_cam2 = cam2_from_cam1 * point_in_cam1;
+    const std::optional<Eigen::Vector2d> xy1 = camera.ImgFromCam(point_in_cam1);
+    const std::optional<Eigen::Vector2d> xy2 = camera.ImgFromCam(point_in_cam2);
+    if (!xy1.has_value() || !xy2.has_value() || xy1->x() < 0 ||
+        xy1->x() >= camera.width || xy1->y() < 0 || xy1->y() >= camera.height ||
+        xy2->x() < 0 || xy2->x() >= camera.width || xy2->y() < 0 ||
+        xy2->y() >= camera.height) {
+      continue;
+    }
+    const point2D_t idx = static_cast<point2D_t>(points1.size());
+    points1.push_back(*xy1 + Eigen::Vector2d(RandomGaussian(0.0, 0.1),
+                                             RandomGaussian(0.0, 0.1)));
+    points2.push_back(*xy2 + Eigen::Vector2d(RandomGaussian(0.0, 0.1),
+                                             RandomGaussian(0.0, 0.1)));
+    matches.emplace_back(idx, idx);
+  }
+
+  TwoViewGeometryOptions options;
+  options.ransac_options.random_seed = 42;
+  const TwoViewGeometry geometry = EstimateTwoViewGeometry(
+      camera, points1, camera, points2, matches, options);
+  EXPECT_EQ(geometry.config, TwoViewGeometry::ConfigurationType::UNCALIBRATED);
+  EXPECT_FALSE(geometry.camera1.has_value());
+  EXPECT_FALSE(geometry.camera2.has_value());
+  ASSERT_TRUE(geometry.F.has_value());
+  EXPECT_TRUE(geometry.F->allFinite());
+  EXPECT_NEAR(geometry.F->norm(), 1.0, 1e-12);
 }
 
 TEST(EstimateTwoViewGeometry, OneSidedFocal) {
@@ -781,14 +869,14 @@ TEST(EstimateTwoViewGeometry, OneSidedFocal) {
         kUncalibFocal,
         /*width=*/2048,
         /*height=*/2048);
-    uncalib_camera.has_prior_focal_length = false;
+    uncalib_camera.source = CameraSource::GUESS;
     Camera calib_camera = Camera::CreateFromModelId(
         /*camera_id=*/2,
         model_id,
         kCalibFocal,
         /*width=*/2048,
         /*height=*/2048);
-    calib_camera.has_prior_focal_length = true;
+    calib_camera.source = CameraSource::USER;
 
     // Ground-truth relative pose with a unit baseline and a bounded rotation so
     // the point cloud is visible in both views. Unlike the shared-focal case no
@@ -873,6 +961,8 @@ TEST(EstimateTwoViewGeometry, OneSidedFocal) {
                   kUncalibFocal,
                   0.05 * kUncalibFocal);
       ASSERT_TRUE(geometry.F.has_value());
+      EXPECT_TRUE(geometry.F->allFinite());
+      EXPECT_NEAR(geometry.F->norm(), 1.0, 1e-12);
       expect_valid_F(*geometry.F, uncalib_points, calib_points);
 
       ASSERT_TRUE(geometry.cam2_from_cam1.has_value());
@@ -1011,7 +1101,7 @@ TEST(EstimateTwoViewGeometry, SphericalAndUncalibratedPerspective) {
   // camera would carry COLMAP's default guess. The recovered focal therefore
   // cannot merely echo its input.
   Camera uncalib_camera = true_camera;
-  uncalib_camera.has_prior_focal_length = false;
+  uncalib_camera.source = CameraSource::GUESS;
   uncalib_camera.SetFocalLength(0.5 * kTrueFocal);
 
   const Camera spherical_camera =
@@ -1749,7 +1839,7 @@ TEST(MaybeDecomposeRelativePoses, UsesSolverEstimatedIntrinsics) {
   Camera default_camera = true_camera;
   default_camera.SetFocalLength(
       1.2 * std::max(true_camera.width, true_camera.height));
-  default_camera.has_prior_focal_length = false;
+  default_camera.source = CameraSource::GUESS;
   ASSERT_GT(
       std::abs(default_camera.FocalLength() / true_camera.FocalLength() - 1.0),
       0.1);
@@ -1826,6 +1916,57 @@ TEST(MaybeDecomposeRelativePoses, MissingMatrixFromOldDatabase) {
   TwoViewGeometry geometry_after = corr_graph->ExtractTwoViewGeometry(
       1, 2, /*extract_inlier_matches=*/false);
   EXPECT_TRUE(geometry_after.cam2_from_cam1.has_value());
+}
+
+TEST(ExtractMatchedCamRaysWithJac, Nominal) {
+  const Camera camera1 =
+      Camera::CreateFromModelId(1, CameraModelId::kPinhole, 100.0, 200, 200);
+  Camera camera2 =
+      Camera::CreateFromModelId(2, CameraModelId::kOpenCV, 100.0, 100, 200);
+  camera2.params[4] = -0.5;
+  camera2.params[5] = 0.5;
+  camera2.params[6] = -0.5;
+
+  const std::vector<Eigen::Vector2d> points1 = {{80.0, 120.0}, {110.0, 90.0}};
+  // The principal point unprojects cleanly, whereas (50, 150) fails iterative
+  // undistortion.
+  const std::vector<Eigen::Vector2d> points2 = {{50.0, 100.0}, {50.0, 150.0}};
+  ASSERT_TRUE(camera2.CamRayFromImgWithJac(points2[0]).has_value());
+  ASSERT_FALSE(camera2.CamRayFromImgWithJac(points2[1]).has_value());
+  const FeatureMatches matches = {{1, 0}, {0, 1}};
+
+  const CamRayWithJac expected_ray1_match0 =
+      *camera1.CamRayFromImgWithJac(points1[1]);
+  const CamRayWithJac expected_ray2_match0 =
+      *camera2.CamRayFromImgWithJac(points2[0]);
+  const CamRayWithJac expected_ray1_match1 =
+      *camera1.CamRayFromImgWithJac(points1[0]);
+
+  {
+    const auto [rays1, rays2] = ExtractMatchedCamRaysWithJac(
+        camera1, points1, camera2, points2, matches);
+    ASSERT_EQ(rays1.size(), 2);
+    ASSERT_EQ(rays2.size(), 2);
+    EXPECT_EQ(rays1[0].ray, expected_ray1_match0.ray);
+    EXPECT_EQ(rays1[0].jacobian, expected_ray1_match0.jacobian);
+    EXPECT_EQ(rays2[0].ray, expected_ray2_match0.ray);
+    EXPECT_EQ(rays2[0].jacobian, expected_ray2_match0.jacobian);
+    EXPECT_EQ(rays1[1].ray, expected_ray1_match1.ray);
+    EXPECT_EQ(rays1[1].jacobian, expected_ray1_match1.jacobian);
+    EXPECT_TRUE(rays2[1].ray.isZero());
+    EXPECT_TRUE(rays2[1].jacobian.isZero());
+  }
+
+  {
+    const auto [rays1, rays2] = ExtractMatchedCamRaysWithJac(
+        camera1, points1, camera2, points2, matches, /*skip_invalid=*/true);
+    ASSERT_EQ(rays1.size(), 1);
+    ASSERT_EQ(rays2.size(), 1);
+    EXPECT_EQ(rays1[0].ray, expected_ray1_match0.ray);
+    EXPECT_EQ(rays1[0].jacobian, expected_ray1_match0.jacobian);
+    EXPECT_EQ(rays2[0].ray, expected_ray2_match0.ray);
+    EXPECT_EQ(rays2[0].jacobian, expected_ray2_match0.jacobian);
+  }
 }
 
 }  // namespace

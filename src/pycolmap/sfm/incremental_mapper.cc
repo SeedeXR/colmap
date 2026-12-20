@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 #include "colmap/sfm/incremental_mapper.h"
 
 #include "colmap/controllers/incremental_pipeline.h"
@@ -5,6 +7,7 @@
 #include "pycolmap/helpers.h"
 #include "pycolmap/pybind11_extension.h"
 
+#include <pybind11/eigen.h>
 #include <pybind11/functional.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -165,6 +168,26 @@ void BindIncrementalPipeline(py::module& m) {
       .def_readwrite("ba_gpu_index",
                      &IncrementalPipelineOptions::ba_gpu_index,
                      "Index of CUDA GPU to use for BA, if available.")
+      .def_readwrite("ba_min_num_images_gpu_solver",
+                     &Opts::ba_min_num_images_gpu_solver,
+                     "Minimum number of images to use a Ceres GPU solver in "
+                     "local and global BA, when ba_use_gpu is enabled.")
+      .def_readwrite("ba_max_num_images_direct_dense_cpu_solver",
+                     &Opts::ba_max_num_images_direct_dense_cpu_solver,
+                     "Maximum number of images to use a Ceres direct dense "
+                     "CPU solver in local and global BA.")
+      .def_readwrite("ba_max_num_images_direct_sparse_cpu_solver",
+                     &Opts::ba_max_num_images_direct_sparse_cpu_solver,
+                     "Maximum number of images to use a Ceres direct sparse "
+                     "CPU solver in local and global BA.")
+      .def_readwrite("ba_max_num_images_direct_dense_gpu_solver",
+                     &Opts::ba_max_num_images_direct_dense_gpu_solver,
+                     "Maximum number of images to use a Ceres direct dense "
+                     "GPU solver in local and global BA.")
+      .def_readwrite("ba_max_num_images_direct_sparse_gpu_solver",
+                     &Opts::ba_max_num_images_direct_sparse_gpu_solver,
+                     "Maximum number of images to use a Ceres direct sparse "
+                     "GPU solver in local and global BA.")
       .def_readwrite("ba_local_backend",
                      &Opts::ba_local_backend,
                      "Bundle adjustment solver backend for local bundle "
@@ -176,13 +199,24 @@ void BindIncrementalPipeline(py::module& m) {
       .def_readwrite("use_prior_position",
                      &Opts::use_prior_position,
                      "Whether to use priors on the camera positions.")
+      .def_readwrite(
+          "prior_position_stddev",
+          &Opts::prior_position_stddev,
+          "Per-axis fallback position standard deviation [m] used when a "
+          "PosePrior lacks a finite covariance, or unconditionally when "
+          "overwrite_prior_position_covariance is True.")
+      .def_readwrite(
+          "overwrite_prior_position_covariance",
+          &Opts::overwrite_prior_position_covariance,
+          "Whether to ignore per-prior covariances and overwrite them in "
+          "memory with diag(prior_position_stddev^2).")
       .def_readwrite("use_robust_loss_on_prior_position",
                      &Opts::use_robust_loss_on_prior_position,
                      "Whether to use a robust loss on prior camera positions.")
       .def_readwrite("prior_position_loss_scale",
                      &Opts::prior_position_loss_scale,
                      "Threshold on the residual for the robust position prior "
-                     "loss (chi2 for 3DOF at 95% = 7.815).")
+                     "loss (sqrt of chi2 for 3DOF at 95% = 2.795).")
       .def_readwrite("snapshot_path",
                      &Opts::snapshot_path,
                      "Path to a folder in which reconstruction snapshots will "

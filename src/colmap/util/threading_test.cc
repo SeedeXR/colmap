@@ -1,31 +1,4 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "colmap/util/threading.h"
 
@@ -33,6 +6,8 @@
 #include "colmap/util/cancellation.h"
 
 #include <csignal>
+
+#include <stdexcept>
 
 #include <gtest/gtest.h>
 
@@ -112,6 +87,94 @@ TEST(Thread, Wait) {
   EXPECT_FALSE(thread.IsPaused());
   EXPECT_FALSE(thread.IsRunning());
   EXPECT_TRUE(thread.IsFinished());
+}
+
+TEST(Thread, WaitRethrowsException) {
+  class TestThread : public Thread {
+   public:
+    void Run() override { throw std::runtime_error("Error"); }
+  };
+
+  TestThread thread;
+  thread.Start();
+  EXPECT_THROW(thread.Wait(), std::runtime_error);
+  EXPECT_TRUE(thread.IsFinished());
+  // The exception is only rethrown once.
+  EXPECT_NO_THROW(thread.Wait());
+  // A thread that fails before signaling its setup does not block the caller.
+  thread.Start();
+  EXPECT_FALSE(thread.CheckValidSetup());
+  EXPECT_THROW(thread.Wait(), std::runtime_error);
+}
+
+TEST(Thread, StartedCallbackExceptionSkipsRunAndFinishes) {
+  class TestThread : public Thread {
+   public:
+    bool run_called = false;
+    void Run() override { run_called = true; }
+  };
+
+  TestThread thread;
+  bool finished_callback_called = false;
+  thread.AddCallback(Thread::STARTED_CALLBACK,
+                     []() { throw std::runtime_error("Start failed"); });
+  thread.AddCallback(Thread::FINISHED_CALLBACK,
+                     [&]() { finished_callback_called = true; });
+  thread.Start();
+  EXPECT_FALSE(thread.CheckValidSetup());
+  EXPECT_THROW(thread.Wait(), std::runtime_error);
+  EXPECT_FALSE(thread.run_called);
+  EXPECT_TRUE(thread.IsFinished());
+  EXPECT_TRUE(finished_callback_called);
+  EXPECT_NO_THROW(thread.Wait());
+}
+
+TEST(Thread, FinishedCallbackExceptionStillRunsCleanup) {
+  class TestThread : public Thread {
+   public:
+    void Run() override {}
+  };
+
+  TestThread thread;
+  bool should_throw = true;
+  int cleanup_calls = 0;
+  thread.AddCallback(Thread::FINISHED_CALLBACK, [&]() {
+    if (should_throw) {
+      throw std::runtime_error("Finish failed");
+    }
+  });
+  thread.AddCallback(Thread::FINISHED_CALLBACK, [&]() {
+    EXPECT_TRUE(thread.IsFinished());
+    ++cleanup_calls;
+  });
+
+  thread.Start();
+  EXPECT_THROW(thread.Wait(), std::runtime_error);
+  EXPECT_EQ(cleanup_calls, 1);
+  EXPECT_NO_THROW(thread.Wait());
+
+  should_throw = false;
+  thread.Start();
+  EXPECT_NO_THROW(thread.Wait());
+  EXPECT_EQ(cleanup_calls, 2);
+}
+
+TEST(Thread, FinishedCallbackExceptionPreservesRunException) {
+  class TestThread : public Thread {
+   public:
+    void Run() override { throw std::runtime_error("Run failed"); }
+  };
+
+  TestThread thread;
+  bool cleanup_called = false;
+  thread.AddCallback(Thread::FINISHED_CALLBACK,
+                     []() { throw std::logic_error("Finish failed"); });
+  thread.AddCallback(Thread::FINISHED_CALLBACK,
+                     [&]() { cleanup_called = true; });
+  thread.Start();
+  EXPECT_THROW(thread.Wait(), std::runtime_error);
+  EXPECT_TRUE(cleanup_called);
+  EXPECT_NO_THROW(thread.Wait());
 }
 
 TEST(Thread, Pause) {
@@ -533,7 +596,7 @@ TEST(ThreadPool, NoArgReturn) {
   }
 
   for (auto& future : futures) {
-    future.get();
+    (void)future.get();
   }
 }
 
@@ -553,7 +616,7 @@ TEST(ThreadPool, ArgReturn) {
   }
 
   for (auto& future : futures) {
-    future.get();
+    (void)future.get();
   }
 }
 
@@ -657,6 +720,13 @@ TEST(ThreadPool, WaitPropagatesException) {
   EXPECT_NO_THROW(pool.Wait());
 }
 
+TEST(ThreadPool, WaitPropagatesExceptionWithReturnValue) {
+  ThreadPool pool(1);
+  pool.AddTask([]() -> int { throw std::runtime_error("Error"); });
+  EXPECT_THROW(pool.Wait(), AggregateException);
+  EXPECT_NO_THROW(pool.Wait());
+}
+
 TEST(ThreadPool, WaitPropagatesMultipleExceptions) {
   ThreadPool pool(1);
   pool.AddTask([]() { throw std::runtime_error("Error 1"); });
@@ -673,10 +743,45 @@ TEST(ThreadPool, WaitPropagatesMultipleExceptions) {
 
 TEST(ThreadPool, StopPropagatesException) {
   ThreadPool pool(1);
-  pool.AddTask([]() { throw std::runtime_error("Error"); });
-  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  const auto task = pool.AddTask([]() { throw std::runtime_error("Error"); });
+  EXPECT_THROW(task.get(), std::runtime_error);
   EXPECT_THROW(pool.Stop(), AggregateException);
+  EXPECT_THROW(pool.AddTask([]() {}), std::runtime_error);
   EXPECT_NO_THROW(pool.Stop());
+}
+
+TEST(ThreadPool, StopJoinsRunningAndCancelsPendingTasks) {
+  for (const bool should_throw : {false, true}) {
+    ThreadPool pool(1);
+    std::promise<void> started;
+    std::promise<std::shared_future<void>> pending_task;
+    auto pending_task_ready = pending_task.get_future();
+    const auto running = pool.AddTask([&]() {
+      started.set_value();
+      // Stop cancels the queued task before the running task finishes.
+      pending_task_ready.get().wait();
+      if (should_throw) {
+        throw std::runtime_error("Error during stop");
+      }
+      return 42;
+    });
+    started.get_future().wait();
+    bool pending_task_ran = false;
+    const auto pending = pool.AddTask([&]() { pending_task_ran = true; });
+    pending_task.set_value(pending);
+
+    if (should_throw) {
+      EXPECT_THROW(pool.Stop(), AggregateException);
+      EXPECT_THROW((void)running.get(), std::runtime_error);
+    } else {
+      EXPECT_NO_THROW(pool.Stop());
+      EXPECT_EQ(running.get(), 42);
+    }
+    EXPECT_FALSE(pending_task_ran);
+    EXPECT_THROW(pending.get(), std::future_error);
+    EXPECT_NO_THROW(pool.Stop());
+    EXPECT_NO_THROW(pool.Wait());
+  }
 }
 
 TEST(ThreadPool, FutureAndWaitPropagatesException) {

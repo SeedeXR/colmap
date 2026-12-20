@@ -1,31 +1,4 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "colmap/geometry/essential_matrix.h"
 
@@ -165,7 +138,9 @@ Eigen::Matrix3d EssentialFromFundamentalMatrix(const Eigen::Matrix3d& K2,
   return K2.transpose() * F * K1;
 }
 
-double ComputeSquaredSampsonError(const Eigen::Vector3d& point1,
+namespace {
+
+inline double SquaredSampsonError(const Eigen::Vector3d& point1,
                                   const Eigen::Vector3d& point2,
                                   const Eigen::Matrix3d& E) {
   const Eigen::Vector3d epipolar_line1 = E * point1;
@@ -181,32 +156,7 @@ double ComputeSquaredSampsonError(const Eigen::Vector3d& point1,
   return num * num / denom_sq_norm;
 }
 
-void ComputeSquaredSampsonError(const std::vector<Eigen::Vector2d>& points1,
-                                const std::vector<Eigen::Vector2d>& points2,
-                                const Eigen::Matrix3d& E,
-                                std::vector<double>* residuals) {
-  const size_t num_points1 = points1.size();
-  THROW_CHECK_EQ(num_points1, points2.size());
-  residuals->resize(num_points1);
-  for (size_t i = 0; i < num_points1; ++i) {
-    (*residuals)[i] = ComputeSquaredSampsonError(
-        points1[i].homogeneous(), points2[i].homogeneous(), E);
-  }
-}
-
-void ComputeSquaredSampsonError(const std::vector<Eigen::Vector3d>& points1,
-                                const std::vector<Eigen::Vector3d>& points2,
-                                const Eigen::Matrix3d& E,
-                                std::vector<double>* residuals) {
-  const size_t num_points1 = points1.size();
-  THROW_CHECK_EQ(num_points1, points2.size());
-  residuals->resize(num_points1);
-  for (size_t i = 0; i < num_points1; ++i) {
-    (*residuals)[i] = ComputeSquaredSampsonError(points1[i], points2[i], E);
-  }
-}
-
-double ComputeSquaredTangentSampsonError(const Eigen::Vector3d& cam_ray1,
+inline double SquaredTangentSampsonError(const Eigen::Vector3d& cam_ray1,
                                          const Eigen::Matrix3x2d& J1,
                                          const Eigen::Vector3d& cam_ray2,
                                          const Eigen::Matrix3x2d& J2,
@@ -224,14 +174,61 @@ double ComputeSquaredTangentSampsonError(const Eigen::Vector3d& cam_ray1,
   return num * num / denom_sq_norm;
 }
 
+inline double SquaredTangentSampsonError(const CamRayWithJac& cam_ray1_with_jac,
+                                         const CamRayWithJac& cam_ray2_with_jac,
+                                         const Eigen::Matrix3d& E) {
+  return SquaredTangentSampsonError(cam_ray1_with_jac.ray,
+                                    cam_ray1_with_jac.jacobian,
+                                    cam_ray2_with_jac.ray,
+                                    cam_ray2_with_jac.jacobian,
+                                    E);
+}
+
+}  // namespace
+
+double ComputeSquaredSampsonError(const Eigen::Vector3d& point1,
+                                  const Eigen::Vector3d& point2,
+                                  const Eigen::Matrix3d& E) {
+  return SquaredSampsonError(point1, point2, E);
+}
+
+void ComputeSquaredSampsonError(const std::vector<Eigen::Vector2d>& points1,
+                                const std::vector<Eigen::Vector2d>& points2,
+                                const Eigen::Matrix3d& E,
+                                std::vector<double>* residuals) {
+  const size_t num_points1 = points1.size();
+  THROW_CHECK_EQ(num_points1, points2.size());
+  residuals->resize(num_points1);
+  for (size_t i = 0; i < num_points1; ++i) {
+    (*residuals)[i] = SquaredSampsonError(
+        points1[i].homogeneous(), points2[i].homogeneous(), E);
+  }
+}
+
+void ComputeSquaredSampsonError(const std::vector<Eigen::Vector3d>& points1,
+                                const std::vector<Eigen::Vector3d>& points2,
+                                const Eigen::Matrix3d& E,
+                                std::vector<double>* residuals) {
+  const size_t num_points1 = points1.size();
+  THROW_CHECK_EQ(num_points1, points2.size());
+  residuals->resize(num_points1);
+  for (size_t i = 0; i < num_points1; ++i) {
+    (*residuals)[i] = SquaredSampsonError(points1[i], points2[i], E);
+  }
+}
+
+double ComputeSquaredTangentSampsonError(const Eigen::Vector3d& cam_ray1,
+                                         const Eigen::Matrix3x2d& J1,
+                                         const Eigen::Vector3d& cam_ray2,
+                                         const Eigen::Matrix3x2d& J2,
+                                         const Eigen::Matrix3d& E) {
+  return SquaredTangentSampsonError(cam_ray1, J1, cam_ray2, J2, E);
+}
+
 double ComputeSquaredTangentSampsonError(const CamRayWithJac& cam_ray1_with_jac,
                                          const CamRayWithJac& cam_ray2_with_jac,
                                          const Eigen::Matrix3d& E) {
-  return ComputeSquaredTangentSampsonError(cam_ray1_with_jac.ray,
-                                           cam_ray1_with_jac.jacobian,
-                                           cam_ray2_with_jac.ray,
-                                           cam_ray2_with_jac.jacobian,
-                                           E);
+  return SquaredTangentSampsonError(cam_ray1_with_jac, cam_ray2_with_jac, E);
 }
 
 void ComputeSquaredTangentSampsonError(
@@ -243,7 +240,7 @@ void ComputeSquaredTangentSampsonError(
   THROW_CHECK_EQ(num_rays, cam_rays2_with_jac.size());
   residuals->resize(num_rays);
   for (size_t i = 0; i < num_rays; ++i) {
-    (*residuals)[i] = ComputeSquaredTangentSampsonError(
+    (*residuals)[i] = SquaredTangentSampsonError(
         cam_rays1_with_jac[i], cam_rays2_with_jac[i], E);
   }
 }
@@ -280,7 +277,7 @@ void ComputeSquaredTangentSampsonErrorWithCheirality(
   // pose regardless of their residual, so they get an infinite residual.
   for (size_t i = 0; i < num_rays; ++i) {
     (*residuals)[i] = is_cheiral[i]
-                          ? ComputeSquaredTangentSampsonError(
+                          ? SquaredTangentSampsonError(
                                 cam_rays1_with_jac[i], cam_rays2_with_jac[i], E)
                           : std::numeric_limits<double>::max();
   }

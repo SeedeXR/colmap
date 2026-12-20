@@ -138,8 +138,9 @@ semicolon-separated list). ``CUDA_ENABLED`` and ``HIP_ENABLED`` are mutually
 exclusive. CMake 3.21 or newer is required for the HIP backend. On RDNA3
 consumer parts where ROCm only officially supports a subset of architectures,
 you may also need ``HSA_OVERRIDE_GFX_VERSION=11.0.0`` in the runtime
-environment. The HIP backend currently accelerates dense reconstruction
-(``patch_match_stereo``); see the changelog for ongoing coverage.
+environment. The HIP backend accelerates dense reconstruction
+(``patch_match_stereo``) and GPU SIFT feature extraction and matching; see the
+changelog for ongoing coverage.
 
 If ROCm is installed through a Python wheel / virtualenv (for example AMD's
 TheRock packaging, which puts a ``rocm-sdk`` command on the ``PATH``), the
@@ -149,6 +150,11 @@ install root and target architectures are detected automatically from
 ``-DROCM_PATH`` or a ``ROCM_PATH`` environment variable still takes
 precedence, and CMake's own architecture autodetection sets
 ``CMAKE_HIP_ARCHITECTURES`` when a target GPU is visible at configure time.
+Note that the installed ``colmap-config.cmake`` records the ``ROCM_PATH``
+used at build time, so downstream ``find_package(colmap)`` consumers with
+ROCm installed in a different location must pass ``-DROCM_PATH=...``
+explicitly; the ``ROCM_PATH`` environment variable is not consulted once
+that cache entry exists.
 
 Configure and compile COLMAP::
 
@@ -162,25 +168,21 @@ Configure and compile COLMAP::
 
 .. note::
 
-    COLMAP can use ``boost::unordered`` flat/node hash maps for the
-    performance-critical scene and SfM containers, selected via
-    ``-DCOLMAP_HASH_MAP_BACKEND=STD|BOOST`` (default: ``STD``). ``BOOST`` is
-    faster but requires **Boost >= 1.84** for ``boost::unordered_node_map``;
-    requesting it with an older Boost, such as the apt Boost on Ubuntu 24.04
-    (1.83) and earlier, is a configuration error. vcpkg installs a new enough
-    ``boost-unordered``.
+    COLMAP uses ``boost::unordered`` flat/node hash maps for the
+    performance-critical scene and SfM containers. These are data members of
+    classes in public headers, so their layout is part of COLMAP's ABI, and a
+    mismatch between two COLMAP builds loaded into one process produces no link
+    error, only memory corruption. There is therefore no build option to swap
+    them for ``std::unordered_*``.
 
-    **The backend is part of COLMAP's ABI.** These containers are data members of
-    classes in public headers, so ``sizeof(Reconstruction)`` is 320 bytes with
-    ``STD`` and 280 with ``BOOST`` on x86-64 Linux, and a mismatch produces no
-    link error, only memory corruption. Every binary sharing COLMAP types in one
-    process must agree, including the prebuilt ``pycolmap`` wheels, which use the
-    default. Query a build with ``colmap -h``, ``pycolmap.__hash_map_backend__``
-    or ``colmap::kHashMapBackend``.
-
-    ``AUTO`` picks the backend from the available Boost version, as older COLMAP
-    releases did. Avoid it: two machines then build different ABIs from the same
-    source and arguments.
+    ``boost::unordered_node_map`` requires **Boost >= 1.84**, which is newer than
+    the apt Boost on Ubuntu 24.04 (1.83) and earlier. Where the available Boost
+    is new enough it is used as it is and nothing is downloaded. Only where it
+    is too old does the build download a pinned Boost release (about 100 MB) and
+    build the libraries COLMAP uses from source, installing them alongside
+    COLMAP. Only Boost is taken from that copy, so its headers and compiled
+    libraries always match. Pass ``-DFETCH_BOOST=OFF`` to require a new enough
+    system Boost instead and fail at configure time if there is none.
 
 Run COLMAP::
 
@@ -416,8 +418,9 @@ Library
 If you want to include and link COLMAP against your own library, the easiest way
 is to use CMake as a build configuration tool. After configuring the COLMAP
 build and running ``ninja/make install``, COLMAP automatically installs all
-headers to ``${CMAKE_INSTALL_PREFIX}/include/colmap``, all libraries to
-``${CMAKE_INSTALL_PREFIX}/lib/colmap``, and the CMake configuration to
+headers to ``${CMAKE_INSTALL_PREFIX}/include/colmap``, shared and static libraries
+to the configured ``CMAKE_INSTALL_LIBDIR`` (usually ``lib``), Windows DLLs to
+``CMAKE_INSTALL_BINDIR``, and the CMake configuration to
 ``${CMAKE_INSTALL_PREFIX}/share/colmap``.
 
 For example, compiling your own source code against COLMAP is as simple as

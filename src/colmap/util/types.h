@@ -1,55 +1,12 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <iterator>
 #include <type_traits>
 #include <utility>
-
-#ifdef _MSC_VER
-#if _MSC_VER >= 1600
-#include <cstdint>
-#else
-typedef __int8 int8_t;
-typedef __int16 int16_t;
-typedef __int32 int32_t;
-typedef __int64 int64_t;
-typedef unsigned __int8 uint8_t;
-typedef unsigned __int16 uint16_t;
-typedef unsigned __int32 uint32_t;
-typedef unsigned __int64 uint64_t;
-#endif
-#elif __GNUC__ >= 3
-#include <cstdint>
-#endif
 
 // Define non-copyable or non-movable classes.
 // NOLINTNEXTLINE(bugprone-macro-parentheses)
@@ -71,6 +28,7 @@ using Matrix3x4d = Matrix<double, 3, 4>;
 using Matrix2x3d = Matrix<double, 2, 3>;
 using Matrix3x2d = Matrix<double, 3, 2>;
 using Matrix6d = Matrix<double, 6, 6>;
+using Matrix7d = Matrix<double, 7, 7>;
 using Vector3ub = Matrix<uint8_t, 3, 1>;
 using Vector4ub = Matrix<uint8_t, 4, 1>;
 using Vector6d = Matrix<double, 6, 1>;
@@ -95,6 +53,10 @@ constexpr rig_t kInvalidRigId = std::numeric_limits<rig_t>::max();
 // Unique identifier for cameras.
 using camera_t = uint32_t;
 constexpr camera_t kInvalidCameraId = std::numeric_limits<camera_t>::max();
+
+// Unique identifier for IMUs.
+using imu_t = uint32_t;
+constexpr imu_t kInvalidImuId = std::numeric_limits<imu_t>::max();
 
 // Unique identifier for images.
 using image_t = uint32_t;

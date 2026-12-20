@@ -1,36 +1,11 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "colmap/scene/correspondence_graph.h"
 
 #include "colmap/geometry/rigid3_matchers.h"
 #include "colmap/math/random_eigen.h"
+
+#include <stdexcept>
 
 #include <gtest/gtest.h>
 
@@ -136,62 +111,25 @@ TEST_P(CorrespondenceGraphFinalizeTest, TwoView) {
   EXPECT_THAT(two_view_geometry01_without_matches_stored.inlier_matches,
               testing::IsEmpty());
 
-  std::vector<CorrespondenceGraph::Correspondence> corrs;
-
-  correspondence_graph.ExtractCorrespondences(0, 0, &corrs);
-  EXPECT_EQ(corrs.size(), 1);
-  EXPECT_TRUE(correspondence_graph.HasCorrespondences(0, 0));
-  EXPECT_TRUE(correspondence_graph.IsTwoViewObservation(0, 0));
-  EXPECT_EQ(corrs.at(0).image_id, 1);
-  EXPECT_EQ(corrs.at(0).point2D_idx, 0);
-
-  correspondence_graph.ExtractCorrespondences(1, 0, &corrs);
-  EXPECT_EQ(corrs.size(), 1);
-  EXPECT_TRUE(correspondence_graph.HasCorrespondences(1, 0));
-  EXPECT_TRUE(correspondence_graph.IsTwoViewObservation(1, 0));
-  EXPECT_EQ(corrs.at(0).image_id, 0);
-  EXPECT_EQ(corrs.at(0).point2D_idx, 0);
-
-  correspondence_graph.ExtractCorrespondences(0, 1, &corrs);
-  EXPECT_EQ(corrs.size(), 1);
-  EXPECT_TRUE(correspondence_graph.HasCorrespondences(0, 1));
-  EXPECT_TRUE(correspondence_graph.IsTwoViewObservation(0, 1));
-  EXPECT_EQ(corrs.at(0).image_id, 1);
-  EXPECT_EQ(corrs.at(0).point2D_idx, 2);
-
-  correspondence_graph.ExtractCorrespondences(1, 2, &corrs);
-  EXPECT_EQ(corrs.size(), 1);
-  EXPECT_TRUE(correspondence_graph.HasCorrespondences(1, 2));
-  EXPECT_TRUE(correspondence_graph.IsTwoViewObservation(1, 2));
-  EXPECT_EQ(corrs.at(0).image_id, 0);
-  EXPECT_EQ(corrs.at(0).point2D_idx, 1);
-
-  correspondence_graph.ExtractCorrespondences(0, 4, &corrs);
-  EXPECT_EQ(corrs.size(), 1);
-  EXPECT_TRUE(correspondence_graph.HasCorrespondences(0, 4));
-  EXPECT_TRUE(correspondence_graph.IsTwoViewObservation(0, 4));
-  EXPECT_EQ(corrs.at(0).image_id, 1);
-  EXPECT_EQ(corrs.at(0).point2D_idx, 8);
-
-  correspondence_graph.ExtractCorrespondences(0, 3, &corrs);
-  EXPECT_EQ(corrs.size(), 1);
-  EXPECT_TRUE(correspondence_graph.HasCorrespondences(0, 3));
-  EXPECT_EQ(corrs.at(0).image_id, 1);
-  EXPECT_EQ(corrs.at(0).point2D_idx, 7);
-
-  correspondence_graph.ExtractCorrespondences(1, 7, &corrs);
-  EXPECT_EQ(corrs.size(), 1);
-  EXPECT_TRUE(correspondence_graph.HasCorrespondences(1, 7));
-  EXPECT_TRUE(correspondence_graph.IsTwoViewObservation(1, 7));
-  EXPECT_EQ(corrs.at(0).image_id, 0);
-  EXPECT_EQ(corrs.at(0).point2D_idx, 3);
-
-  correspondence_graph.ExtractCorrespondences(1, 8, &corrs);
-  EXPECT_EQ(corrs.size(), 1);
-  EXPECT_TRUE(correspondence_graph.HasCorrespondences(1, 8));
-  EXPECT_TRUE(correspondence_graph.IsTwoViewObservation(1, 8));
-  EXPECT_EQ(corrs.at(0).image_id, 0);
-  EXPECT_EQ(corrs.at(0).point2D_idx, 4);
+  using Correspondence = CorrespondenceGraph::Correspondence;
+  std::vector<Correspondence> corrs;
+  const auto expect_correspondence = [&](const Correspondence& from,
+                                         const Correspondence& to) {
+    SCOPED_TRACE(from);
+    correspondence_graph.ExtractCorrespondences(
+        from.image_id, from.point2D_idx, &corrs);
+    ASSERT_EQ(corrs.size(), 1);
+    EXPECT_TRUE(correspondence_graph.HasCorrespondences(from.image_id,
+                                                        from.point2D_idx));
+    EXPECT_TRUE(correspondence_graph.IsTwoViewObservation(from.image_id,
+                                                          from.point2D_idx));
+    EXPECT_EQ(corrs.front().image_id, to.image_id);
+    EXPECT_EQ(corrs.front().point2D_idx, to.point2D_idx);
+  };
+  for (const auto& match : FeatureMatches{{0, 0}, {1, 2}, {3, 7}, {4, 8}}) {
+    expect_correspondence({0, match.point2D_idx1}, {1, match.point2D_idx2});
+    expect_correspondence({1, match.point2D_idx2}, {0, match.point2D_idx1});
+  }
 
   for (size_t i = 0; i < 10; ++i) {
     EXPECT_EQ(CountNumTransitiveCorrespondences(correspondence_graph, 0, i, 0),
@@ -215,6 +153,30 @@ TEST_P(CorrespondenceGraphFinalizeTest, TwoView) {
   EXPECT_EQ(correspondence_graph.NumObservationsForImage(1), 4);
   EXPECT_EQ(correspondence_graph.NumCorrespondencesForImage(0), 4);
   EXPECT_EQ(correspondence_graph.NumCorrespondencesForImage(1), 4);
+}
+
+TEST_P(CorrespondenceGraphFinalizeTest, ExtractOrderedSparsePairMatches) {
+  CorrespondenceGraph graph;
+  for (const image_t id : {0, 1, 2}) {
+    graph.AddImage(id, 10);
+  }
+  TwoViewGeometry first;
+  first.inlier_matches = {{2, 0}, {5, 5}};
+  graph.AddTwoViewGeometry(0, 2, std::move(first));
+  TwoViewGeometry second;
+  second.inlier_matches = {{7, 4}, {2, 6}, {2, 4}, {2, 1}};
+  graph.AddTwoViewGeometry(0, 1, std::move(second));
+  if (GetParam()) {
+    graph.Finalize();
+  }
+
+  FeatureMatches matches;
+  graph.ExtractMatchesBetweenImages(0, 1, matches);
+  EXPECT_EQ(matches, (FeatureMatches{{2, 6}, {2, 4}, {2, 1}, {7, 4}}));
+  graph.ExtractMatchesBetweenImages(1, 0, matches);
+  EXPECT_EQ(matches, (FeatureMatches{{1, 2}, {4, 7}, {4, 2}, {6, 2}}));
+  graph.ExtractMatchesBetweenImages(1, 2, matches);
+  EXPECT_TRUE(matches.empty());
 }
 
 TEST_P(CorrespondenceGraphFinalizeTest, ThreeView) {
@@ -338,6 +300,22 @@ TEST(CorrespondenceGraph, Duplicate) {
   EXPECT_EQ(correspondence_graph.NumCorrespondencesForImage(1), 4);
   const image_pair_t pair_id = ImagePairToPairId(0, 1);
   EXPECT_EQ(correspondence_graph.NumMatchesBetweenAllImages().at(pair_id), 4);
+}
+
+TEST(CorrespondenceGraph, DuplicateImagePair) {
+  CorrespondenceGraph correspondence_graph;
+  correspondence_graph.AddImage(0, 10);
+  correspondence_graph.AddImage(1, 10);
+  TwoViewGeometry two_view_geometry;
+  two_view_geometry.inlier_matches = {{0, 0}, {1, 1}};
+  correspondence_graph.AddTwoViewGeometry(0, 1, two_view_geometry);
+  EXPECT_THROW(correspondence_graph.AddTwoViewGeometry(0, 1, two_view_geometry),
+               std::invalid_argument);
+  EXPECT_THROW(correspondence_graph.AddTwoViewGeometry(1, 0, two_view_geometry),
+               std::invalid_argument);
+  EXPECT_EQ(correspondence_graph.NumCorrespondencesForImage(0), 2);
+  EXPECT_EQ(correspondence_graph.NumCorrespondencesForImage(1), 2);
+  EXPECT_EQ(correspondence_graph.NumMatchesBetweenImages(0, 1), 2);
 }
 
 TEST(CorrespondenceGraph, UpdateTwoViewGeometry) {

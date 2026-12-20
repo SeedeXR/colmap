@@ -1,31 +1,4 @@
-// Copyright (c), ETH Zurich and UNC Chapel Hill.
-// All rights reserved.
-//
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions are met:
-//
-//     * Redistributions of source code must retain the above copyright
-//       notice, this list of conditions and the following disclaimer.
-//
-//     * Redistributions in binary form must reproduce the above copyright
-//       notice, this list of conditions and the following disclaimer in the
-//       documentation and/or other materials provided with the distribution.
-//
-//     * Neither the name of ETH Zurich and UNC Chapel Hill nor the names of
-//       its contributors may be used to endorse or promote products derived
-//       from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
-// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-// POSSIBILITY OF SUCH DAMAGE.
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include <gtest/gtest.h>
 
@@ -38,12 +11,22 @@
 #include "colmap/feature/sift.h"
 #include "colmap/feature/utils.h"
 #include "colmap/geometry/essential_matrix.h"
+#include "colmap/math/math.h"
 #include "colmap/math/random.h"
 #include "colmap/util/opengl_utils.h"
+#if defined(COLMAP_CUDA_ENABLED) || defined(COLMAP_HIP_ENABLED)
+#include "colmap/util/cuda.h"
+#endif
+#include "thirdparty/VLFeat/covdet.h"
+#include "thirdparty/VLFeat/sift.h"
 
+#include <array>
+#include <cmath>
 #include <functional>
+#include <memory>
 #include <set>
 #include <utility>
+#include <vector>
 
 namespace colmap {
 namespace {
@@ -113,7 +96,17 @@ TwoViewGeometry CreatePlanarTwoViewGeometry() {
   return tvg;
 }
 
-void RunGpuTest(std::function<void()> test_body) {
+void RunGpuTest(const std::function<void()>& test_body) {
+#if !defined(COLMAP_GPU_ENABLED)
+  GTEST_SKIP() << "Requires OpenGL, CUDA or HIP support";
+#else
+#if defined(COLMAP_CUDA_ENABLED) || defined(COLMAP_HIP_ENABLED)
+  // The compute backend unconditionally requires a device when compiled in,
+  // so skip rather than fail on hardware-less machines.
+  if (GetNumCudaDevices() == 0) {
+    GTEST_SKIP() << "No CUDA or HIP devices available";
+  }
+#endif
   char app_name[] = "Test";
   int argc = 1;
   char* argv[] = {app_name};
@@ -132,8 +125,9 @@ void RunGpuTest(std::function<void()> test_body) {
   };
 
   TestThread thread;
-  thread.body = std::move(test_body);
+  thread.body = test_body;
   RunThreadWithOpenGLContext(&thread);
+#endif
 }
 
 struct SiftCpuExtractionParams {
@@ -170,6 +164,37 @@ TEST_P(SiftCpuExtractionTest, Nominal) {
   ValidateDescriptorNorms(descriptors);
 }
 
+TEST(ExtractSiftFeaturesCPU, ReuseExtractorForSameSizeImage) {
+  const auto make_square = [](const int offset_x) {
+    Bitmap bitmap(64, 64, false);
+    bitmap.Fill(BitmapColor<uint8_t>(0));
+    for (int y = 24; y < 40; ++y) {
+      for (int x = offset_x; x < offset_x + 16; ++x) {
+        bitmap.SetPixel(x, y, BitmapColor<uint8_t>(255));
+      }
+    }
+    return bitmap;
+  };
+  FeatureExtractionOptions options(FeatureExtractorType::SIFT);
+  options.use_gpu = false;
+  options.sift->first_octave = 0;
+  options.sift->num_octaves = 1;
+  auto reused = CreateSiftFeatureExtractor(options);
+  auto fresh = CreateSiftFeatureExtractor(options);
+
+  FeatureKeypoints keypoints;
+  FeatureDescriptors descriptors;
+  ASSERT_TRUE(reused->Extract(make_square(8), &keypoints, &descriptors));
+  ASSERT_GT(descriptors.data.rows(), 0);
+  const Bitmap second = make_square(40);
+  ASSERT_TRUE(reused->Extract(second, &keypoints, &descriptors));
+
+  FeatureDescriptors expected;
+  ASSERT_TRUE(fresh->Extract(second, &keypoints, &expected));
+  ASSERT_GT(expected.data.rows(), 0);
+  EXPECT_EQ(descriptors.data, expected.data);
+}
+
 INSTANTIATE_TEST_SUITE_P(
     SiftCpuExtraction,
     SiftCpuExtractionTest,
@@ -185,6 +210,87 @@ INSTANTIATE_TEST_SUITE_P(
         SiftCpuExtractionParams{
             "CovariantAffineDSPSift", true, true, false, false, 22}),
     [](const auto& info) { return info.param.name; });
+
+TEST(VLFeatSift, SingletonOctavesHaveNoOrientationOrDescriptor) {
+  const std::array<float, 8> pixels{};
+  for (const auto& [width, height] : {std::pair{1, 8}, std::pair{8, 1}}) {
+    SCOPED_TRACE(::testing::Message() << width << " x " << height);
+    const std::unique_ptr<VlSiftFilt, decltype(&vl_sift_delete)> filter(
+        vl_sift_new(width, height, 1, 3, 0), vl_sift_delete);
+    ASSERT_NE(filter, nullptr);
+    ASSERT_EQ(vl_sift_process_first_octave(filter.get(), pixels.data()),
+              VL_ERR_OK);
+
+    VlSiftKeypoint keypoint{};
+    vl_sift_keypoint_init(filter.get(), &keypoint, 0, 0, 2);
+    const int initial_gradient_octave = filter->grad_o;
+    ASSERT_NE(initial_gradient_octave, filter->o_cur);
+    std::array<double, 4> angles{};
+    EXPECT_EQ(vl_sift_calc_keypoint_orientations(
+                  filter.get(), angles.data(), &keypoint),
+              0);
+    EXPECT_EQ(filter->grad_o, initial_gradient_octave);
+
+    std::array<float, 128> descriptor;
+    descriptor.fill(1);
+    const auto expected = descriptor;
+    vl_sift_calc_keypoint_descriptor(
+        filter.get(), descriptor.data(), &keypoint, 0);
+    EXPECT_EQ(descriptor, expected);
+  }
+}
+
+TEST(CovariantSiftCPUFeatureExtractor, NonExtremaSuppressionPreservesOrder) {
+  constexpr double kTol = 8.0;
+  SetPRNGSeed(0);
+  std::vector<float> image(128 * 128);
+  for (float& px : image) {
+    px = RandomUniformReal<float>(0, 1);
+  }
+
+  const std::unique_ptr<VlCovDet, decltype(&vl_covdet_delete)> detector(
+      vl_covdet_new(VL_COVDET_METHOD_DOG), &vl_covdet_delete);
+  ASSERT_EQ(vl_covdet_put_image(detector.get(), image.data(), 128, 128),
+            VL_ERR_OK);
+  vl_covdet_set_non_extrema_suppression_threshold(detector.get(), 0.0);
+  vl_covdet_detect(detector.get(), 8192);
+  const auto* raw = vl_covdet_get_features(detector.get());
+  std::vector<VlCovDetFeature> expected(
+      raw, raw + vl_covdet_get_num_features(detector.get()));
+  ASSERT_FALSE(expected.empty());
+
+  // Reference full scan in detection order.
+  for (const auto& f : expected) {
+    if (f.peakScore == 0) continue;
+    for (auto& g : expected) {
+      if (f.frame.a11 < (1 + kTol) * g.frame.a11 &&
+          g.frame.a11 < (1 + kTol) * f.frame.a11 &&
+          std::abs(g.frame.x - f.frame.x) < kTol * f.frame.a11 &&
+          std::abs(g.frame.y - f.frame.y) < kTol * f.frame.a11 &&
+          std::abs(f.peakScore) > std::abs(g.peakScore)) {
+        g.peakScore = 0;
+      }
+    }
+  }
+
+  vl_covdet_set_non_extrema_suppression_threshold(detector.get(), kTol);
+  vl_covdet_detect(detector.get(), 8192);
+  const auto* survivors = vl_covdet_get_features(detector.get());
+  const size_t num_survivors = vl_covdet_get_num_features(detector.get());
+  ASSERT_GT(num_survivors, 0);
+  ASSERT_LT(num_survivors, expected.size());
+  size_t idx = 0;
+  for (const auto& f : expected) {
+    if (f.peakScore == 0) continue;
+    ASSERT_LT(idx, num_survivors);
+    EXPECT_EQ(survivors[idx].frame.x, f.frame.x);
+    EXPECT_EQ(survivors[idx].frame.y, f.frame.y);
+    EXPECT_EQ(survivors[idx].frame.a11, f.frame.a11);
+    EXPECT_EQ(survivors[idx].peakScore, f.peakScore);
+    ++idx;
+  }
+  EXPECT_EQ(idx, num_survivors);
+}
 
 TEST(ExtractSiftFeaturesGPU, Nominal) {
   RunGpuTest([] {
@@ -244,8 +350,8 @@ TEST(CreateSiftGPUMatcherOpenGL, Nominal) {
   });
 }
 
-TEST(CreateSiftGPUMatcherCUDA, Nominal) {
-#if defined(COLMAP_CUDA_ENABLED)
+TEST(CreateSiftGPUMatcherCompute, Nominal) {
+#if defined(COLMAP_CUDA_ENABLED) || defined(COLMAP_HIP_ENABLED)
   FeatureMatchingOptions options(FeatureMatcherType::SIFT_BRUTEFORCE);
   options.use_gpu = true;
   options.gpu_index = "0";
