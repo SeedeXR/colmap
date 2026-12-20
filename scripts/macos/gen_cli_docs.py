@@ -13,6 +13,7 @@ Option lists are read live from the binary, so they cannot drift from reality.
 import datetime
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -27,7 +28,9 @@ BIN = (
 )
 OUT = os.path.join(REPO, "output")
 MAN = os.path.join(OUT, "man")
-os.makedirs(MAN, exist_ok=True)
+# Regenerate from scratch so pages of removed commands do not linger.
+shutil.rmtree(MAN, ignore_errors=True)
+os.makedirs(MAN)
 
 DATE = datetime.date.today().strftime("%B %Y")
 ISO = datetime.date.today().isoformat()
