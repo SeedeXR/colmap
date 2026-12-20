@@ -19,7 +19,7 @@ This fork adds Metal (Apple GPU) acceleration and a production CLI/process contr
 
 **Deliberate DECISIONS (do not re-litigate without new data):**
 - **Feature matching stays on CPU.** A Metal MPS matcher was implemented, benchmarked, then **REMOVED** — on Apple Silicon the CPU matcher is faster (per-pair GPU dispatch overhead) with identical output. `--FeatureMatching.use_gpu` defaults to 0; do NOT re-add a Metal matcher.
-- **SIFT-on-Metal skipped** (CPU already fast/in-budget, not the bottleneck); **GPU vocab-tree skipped** (FAISS has no Metal backend); **CoreML EP stays OFF** (~50× slower / OOM when benchmarked).
+- **SIFT-on-Metal skipped** (CPU already fast/in-budget, not the bottleneck); **GPU vocab-tree skipped** (decided when FAISS had no Metal backend; faiss >= 1.15 now ships one, kept OFF via `FAISS_ENABLE_METAL OFF` in `src/thirdparty/CMakeLists.txt` -- re-evaluate only with a benchmark); **CoreML EP stays OFF** (~50× slower / OOM when benchmarked).
 - **Caspar-style Metal bundle adjustment = EXPERIMENTAL, behind `-DBA_METAL_POC_ENABLED=ON` (default OFF), NOT for production.** (The `caspar-style` branch was fully merged and deleted.) Output equivalent to Ceres but no end-to-end speed win demonstrated; Ceres remains the BA. `estimators/bundle_adjustment_metal.*` is research-only and not wired into the BA pipeline.
 
 ## Directory Structure
