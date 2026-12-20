@@ -249,7 +249,7 @@ class IncrementalPipeline : public BaseController {
   // and emits a single enclosing "mapper" stage itself, so it disables these
   // per-cluster events to keep the one-start/one-complete jsonl lifecycle
   // intact. See memory/process_contract.md.
-  void SetEmitProgressStage(bool emit) { emit_progress_stage_ = emit; }
+  void SetEmitProgressStage(bool enabled) { emit_progress_stage_ = enabled; }
 
   // Getter functions for python pipelines.
   std::shared_ptr<const IncrementalPipelineOptions> Options() const {
