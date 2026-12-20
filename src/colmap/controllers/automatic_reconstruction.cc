@@ -459,8 +459,7 @@ void AutomaticReconstructionController::RunSparseMapper() {
   // connectivity heuristic and it produced no reconstruction, fall back to the
   // robust incremental mapper before giving up. Only do this for AUTO -- an
   // explicit `--mapper global` request is respected as-is.
-  if (requested_mapper == Mapper::AUTO &&
-      effective_mapper == Mapper::GLOBAL &&
+  if (requested_mapper == Mapper::AUTO && effective_mapper == Mapper::GLOBAL &&
       reconstruction_manager_->Size() == 0 && !IsStopped()) {
     LOG(WARNING) << "Auto-selected global mapper produced no reconstruction; "
                     "falling back to the incremental mapper.";

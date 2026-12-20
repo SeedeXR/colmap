@@ -1077,11 +1077,8 @@ class SiftCPUFeatureMatcher : public FeatureMatcher {
       const auto& descriptors2 = image2.descriptors->data;
       const bool cross_check = options_.sift->cross_check;
 
-      const Eigen::RowMajorMatrixXf dot_products =
-          ComputeSiftDistanceMatrix(DistanceType::DOT_PRODUCT,
-                                    descriptors1,
-                                    descriptors2,
-                                    nullptr);
+      const Eigen::RowMajorMatrixXf dot_products = ComputeSiftDistanceMatrix(
+          DistanceType::DOT_PRODUCT, descriptors1, descriptors2, nullptr);
       FindBestMatchesBruteForce(dot_products,
                                 options_.sift->max_ratio,
                                 options_.sift->max_distance,

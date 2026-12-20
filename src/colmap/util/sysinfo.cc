@@ -49,13 +49,13 @@
 #include <sysinfoapi.h>
 // clang-format on
 #else  // Linux and other POSIX.
-#include <unistd.h>
-
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <set>
 #include <utility>
+
+#include <unistd.h>
 #endif
 
 namespace colmap {
@@ -69,7 +69,8 @@ template <typename T>
 bool SysctlScalar(const char* name, T* out) {
   T value{};
   size_t len = sizeof(value);
-  if (sysctlbyname(name, &value, &len, nullptr, 0) != 0 || len != sizeof(value)) {
+  if (sysctlbyname(name, &value, &len, nullptr, 0) != 0 ||
+      len != sizeof(value)) {
     return false;
   }
   *out = value;
@@ -99,12 +100,11 @@ uint64_t AppleAvailableMemoryBytes() {
   vm_size_t page_size = 0;
   vm_statistics64_data_t vm_stats{};
   mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
-  const bool ok =
-      host_page_size(host, &page_size) == KERN_SUCCESS &&
-      host_statistics64(host,
-                        HOST_VM_INFO64,
-                        reinterpret_cast<host_info64_t>(&vm_stats),
-                        &count) == KERN_SUCCESS;
+  const bool ok = host_page_size(host, &page_size) == KERN_SUCCESS &&
+                  host_statistics64(host,
+                                    HOST_VM_INFO64,
+                                    reinterpret_cast<host_info64_t>(&vm_stats),
+                                    &count) == KERN_SUCCESS;
   mach_port_deallocate(mach_task_self(), host);
   if (!ok) {
     return 0;
@@ -246,7 +246,7 @@ void DetectLinux(SystemInfo* info) {
   // /proc/cpuinfo. Falls back to logical count if parsing fails.
   std::ifstream cpuinfo("/proc/cpuinfo");
   if (cpuinfo.is_open()) {
-    std::set<std::pair<int, int>> cores;
+    std::set<std::pair<int, int> > cores;
     std::string line;
     int physical_id = -1;
     int core_id = -1;
@@ -262,10 +262,12 @@ void DetectLinux(SystemInfo* info) {
         flush();
       } else if (line.rfind("physical id", 0) == 0) {
         const size_t pos = line.find(':');
-        if (pos != std::string::npos) physical_id = std::atoi(line.c_str() + pos + 1);
+        if (pos != std::string::npos)
+          physical_id = std::atoi(line.c_str() + pos + 1);
       } else if (line.rfind("core id", 0) == 0) {
         const size_t pos = line.find(':');
-        if (pos != std::string::npos) core_id = std::atoi(line.c_str() + pos + 1);
+        if (pos != std::string::npos)
+          core_id = std::atoi(line.c_str() + pos + 1);
       }
     }
     flush();
@@ -348,8 +350,9 @@ int RecommendNumThreadsForMemory(uint64_t budget_bytes,
     return max_threads;
   }
   // Reserve the fixed base overhead; whatever remains is split among workers.
-  uint64_t usable =
-      budget_bytes > base_overhead_bytes ? budget_bytes - base_overhead_bytes : 0;
+  uint64_t usable = budget_bytes > base_overhead_bytes
+                        ? budget_bytes - base_overhead_bytes
+                        : 0;
   int fit = static_cast<int>(usable / per_thread_bytes);
   if (fit < 1) {
     fit = 1;  // Always allow at least one worker, even over budget.
@@ -384,8 +387,8 @@ std::string FormatSystemInfo(const SystemInfo& info) {
   ss << "  Performance cores: " << info.num_performance_cores << "\n";
   ss << "  Efficiency cores:  " << info.num_efficiency_cores << "\n";
   if (info.total_physical_memory_bytes > 0) {
-    ss << "  Total memory:      " << BytesToGiB(info.total_physical_memory_bytes)
-       << " GiB\n";
+    ss << "  Total memory:      "
+       << BytesToGiB(info.total_physical_memory_bytes) << " GiB\n";
   } else {
     ss << "  Total memory:      unknown\n";
   }

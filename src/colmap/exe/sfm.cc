@@ -20,8 +20,8 @@
 #include "colmap/util/cancellation.h"
 #include "colmap/util/file.h"
 #include "colmap/util/misc.h"
-#include "colmap/util/string.h"
 #include "colmap/util/opengl_utils.h"
+#include "colmap/util/string.h"
 
 #include <boost/property_tree/json_parser.hpp>
 #include <boost/property_tree/ptree.hpp>
@@ -244,9 +244,9 @@ bool RunIncrementalMapperImpl(
   mapper.SetCheckIfStoppedFunc(std::move(check_if_stopped));
 
   // The mapper's Run() is called directly (not via ControllerThread), so it
-  // cooperatively stops on SIGINT/SIGTERM through BaseController::CheckIfStopped's
-  // default IsInterruptRequested() path; the partial reconstruction is written
-  // below. (No special wiring needed here.)
+  // cooperatively stops on SIGINT/SIGTERM through
+  // BaseController::CheckIfStopped's default IsInterruptRequested() path; the
+  // partial reconstruction is written below. (No special wiring needed here.)
 
   // In case a new reconstruction is started, write results of individual sub-
   // models to as their reconstruction finishes instead of writing all results
@@ -329,7 +329,8 @@ bool RunIncrementalMapperImpl(
     // was interrupted mid-model, that callback never fired for the in-progress
     // sub-model(s), so write any reconstructions it did not. On normal
     // completion prev_num_reconstructions == Size() and this loop is a no-op.
-    for (size_t i = prev_num_reconstructions; i < reconstruction_manager->Size();
+    for (size_t i = prev_num_reconstructions;
+         i < reconstruction_manager->Size();
          ++i) {
       const auto reconstruction_path = output_path / std::to_string(i);
       CreateDirIfNotExists(reconstruction_path);
@@ -386,8 +387,8 @@ int RunMapper(int argc, char** argv) {
   }
 
   // An interrupted (but partially saved) run is reported with the signal's exit
-  // code centrally in main() (see exe/colmap.cc); here we just report success on
-  // the work that was written.
+  // code centrally in main() (see exe/colmap.cc); here we just report success
+  // on the work that was written.
   return EXIT_SUCCESS;
 }
 

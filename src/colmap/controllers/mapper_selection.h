@@ -65,7 +65,8 @@ struct MapperSelectionStats {
 
 struct MapperRecommendation {
   RecommendedMapper mapper = RecommendedMapper::kIncremental;
-  // Human-readable explanation of the choice (surfaced to the user / orchestrator).
+  // Human-readable explanation of the choice (surfaced to the user /
+  // orchestrator).
   std::string rationale;
 };
 

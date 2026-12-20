@@ -102,8 +102,7 @@ void BaseOptionManager::AddProgressOptions() {
   AddDefaultOption("progress_every",
                    &progress_every_,
                    "progress emit cadence in items (0 = per-stage default)");
-  AddDefaultOption(
-      "quiet", &quiet_, "suppress non-essential INFO logging");
+  AddDefaultOption("quiet", &quiet_, "suppress non-essential INFO logging");
 }
 
 void BaseOptionManager::AddDatabaseOptions() {

@@ -255,23 +255,28 @@ void RunPatchMatchStereoImpl(const std::filesystem::path& workspace_path,
          "only (got '"
       << workspace_format_lower << "').";
   // The Metal backend reads the workspace's stereo/patch-match.cfg directly
-  // (honoring __all__ / __auto__,N / explicit source lists, see BuildProblems in
-  // patch_match_metal_controller.cc), else falls back to all-images + auto
+  // (honoring __all__ / __auto__,N / explicit source lists, see BuildProblems
+  // in patch_match_metal_controller.cc), else falls back to all-images + auto
   // source selection. It does not honor a custom `config_path` location or a
-  // `pmvs_option_name`; warn rather than silently ignore those CUDA-only inputs.
+  // `pmvs_option_name`; warn rather than silently ignore those CUDA-only
+  // inputs.
   if (!config_path.empty()) {
-    LOG(WARNING) << "The Metal patch-match backend reads the workspace's "
-                    "stereo/patch-match.cfg and ignores the custom config_path '"
-                 << config_path.string() << "'.";
+    LOG(WARNING)
+        << "The Metal patch-match backend reads the workspace's "
+           "stereo/patch-match.cfg and ignores the custom config_path '"
+        << config_path.string() << "'.";
   }
   if (!pmvs_option_name.empty() && pmvs_option_name != "option-all") {
-    LOG(WARNING) << "The Metal patch-match backend ignores `pmvs_option_name` ('"
-                 << pmvs_option_name << "').";
+    LOG(WARNING)
+        << "The Metal patch-match backend ignores `pmvs_option_name` ('"
+        << pmvs_option_name << "').";
   }
-  mvs::RunPatchMatchStereoMetal(options, workspace_path, workspace_format_lower);
+  mvs::RunPatchMatchStereoMetal(
+      options, workspace_path, workspace_format_lower);
 #else
-  LOG(FATAL_THROW) << "Dense stereo reconstruction requires CUDA, HIP or Metal, "
-                      "none of which is available on your system.";
+  LOG(FATAL_THROW)
+      << "Dense stereo reconstruction requires CUDA, HIP or Metal, "
+         "none of which is available on your system.";
 #endif
 }
 

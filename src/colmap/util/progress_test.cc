@@ -85,8 +85,9 @@ TEST(ProgressReporter, JsonlSchemaAndShape) {
   // Schema appears exactly once, on the first event.
   EXPECT_THAT(out, HasSubstr("\"schema\":1"));
   EXPECT_EQ(out.find("\"schema\":1"), out.rfind("\"schema\":1"));
-  EXPECT_THAT(out, HasSubstr("\"type\":\"stage_started\",\"stage\":"
-                             "\"feature_extraction\",\"total\":1500"));
+  EXPECT_THAT(out,
+              HasSubstr("\"type\":\"stage_started\",\"stage\":"
+                        "\"feature_extraction\",\"total\":1500"));
   EXPECT_THAT(out, HasSubstr("\"item\":100"));
   EXPECT_THAT(out, HasSubstr("\"ms_per_item\":12.3"));
   // Integer metrics serialized without a fractional part.
@@ -97,8 +98,9 @@ TEST(ProgressReporter, JsonlSchemaAndShape) {
   EXPECT_THAT(out, HasSubstr("\"type\":\"heartbeat\""));
   EXPECT_THAT(out, HasSubstr("\"type\":\"stage_completed\""));
   EXPECT_THAT(out, HasSubstr("\"outputs\":[\"/abs/path/sparse/0\"]"));
-  EXPECT_THAT(out, HasSubstr("\"type\":\"done\",\"command\":"
-                             "\"automatic_reconstructor\",\"exit_code\":0"));
+  EXPECT_THAT(out,
+              HasSubstr("\"type\":\"done\",\"command\":"
+                        "\"automatic_reconstructor\",\"exit_code\":0"));
 }
 
 TEST(ProgressReporter, JsonlInterruptedDone) {
@@ -136,7 +138,8 @@ TEST(ProgressReporter, ProgressEveryThrottles) {
     for (int64_t item = 1; item <= 25; ++item) {
       r.Progress("feature_extraction", item, /*total=*/25);
     }
-    r.SetProgressEvery(0);  // Restore default for other tests (global singleton).
+    r.SetProgressEvery(
+        0);  // Restore default for other tests (global singleton).
   });
   // Only every 10th item (10, 20) plus the final item (25) is emitted.
   EXPECT_THAT(out, HasSubstr("item=10/25"));

@@ -2,11 +2,10 @@
 
 #include "colmap/util/threading.h"
 
-#include "colmap/util/logging.h"
 #include "colmap/util/cancellation.h"
+#include "colmap/util/logging.h"
 
 #include <csignal>
-
 #include <stdexcept>
 
 #include <gtest/gtest.h>

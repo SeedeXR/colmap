@@ -29,7 +29,8 @@ std::filesystem::path SynthesizeMappingDataset(const std::filesystem::path& dir,
   SyntheticDatasetOptions options;
   options.num_rigs = 2;
   options.num_cameras_per_rig = 1;
-  options.num_frames_per_rig = 8;  // 16 frames total -> room to interrupt early.
+  options.num_frames_per_rig =
+      8;  // 16 frames total -> room to interrupt early.
   options.num_points3D = 100;
   options.camera_has_prior_focal_length = false;
   SynthesizeDataset(options, &gt_reconstruction, database.get());

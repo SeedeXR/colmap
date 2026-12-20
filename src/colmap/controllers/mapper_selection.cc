@@ -47,9 +47,12 @@ double ComputeViewGraphDensity(int num_images, size_t num_verified_pairs) {
 
 const char* RecommendedMapperToString(RecommendedMapper mapper) {
   switch (mapper) {
-    case RecommendedMapper::kIncremental: return "incremental";
-    case RecommendedMapper::kGlobal: return "global";
-    case RecommendedMapper::kHierarchical: return "hierarchical";
+    case RecommendedMapper::kIncremental:
+      return "incremental";
+    case RecommendedMapper::kGlobal:
+      return "global";
+    case RecommendedMapper::kHierarchical:
+      return "hierarchical";
   }
   return "incremental";
 }
@@ -58,8 +61,8 @@ namespace {
 // Heuristic thresholds (todo.md M3a: to be calibrated by on-device benchmarks;
 // chosen conservatively so the robust incremental default is preferred unless
 // there is a clear reason to switch).
-constexpr int kSmallSetMaxImages = 200;       // <= this -> incremental.
-constexpr int kHierarchicalMinImages = 2000;  // >= this -> hierarchical.
+constexpr int kSmallSetMaxImages = 200;         // <= this -> incremental.
+constexpr int kHierarchicalMinImages = 2000;    // >= this -> hierarchical.
 constexpr double kWellConnectedDensity = 0.10;  // dense graph -> global viable.
 }  // namespace
 

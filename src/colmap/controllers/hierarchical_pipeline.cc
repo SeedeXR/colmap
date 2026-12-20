@@ -198,9 +198,9 @@ void HierarchicalPipeline::Run() {
         IncrementalPipeline mapper(std::move(incremental_options),
                                    std::move(cluster_database_cache),
                                    std::move(reconstruction_manager));
-        // Workers run concurrently; the enclosing "mapper" stage is emitted once
-        // by this pipeline (below) rather than per cluster, to preserve the
-        // one-start/one-complete jsonl lifecycle. See process_contract.md.
+        // Workers run concurrently; the enclosing "mapper" stage is emitted
+        // once by this pipeline (below) rather than per cluster, to preserve
+        // the one-start/one-complete jsonl lifecycle. See process_contract.md.
         mapper.SetEmitProgressStage(false);
         mapper.Run();
       };

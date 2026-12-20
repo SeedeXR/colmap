@@ -70,7 +70,9 @@ namespace {
 // Per-pixel grayscale in [0, 1] from a workspace bitmap (loaded single-channel
 // via image_as_rgb=false). Fails loudly if a multi-channel buffer comes back,
 // rather than silently misreading the first 1/3 of an RGB buffer.
-std::vector<float> GrayFloat(Workspace& workspace, int idx, int& width,
+std::vector<float> GrayFloat(Workspace& workspace,
+                             int idx,
+                             int& width,
                              int& height) {
   const Bitmap& bitmap = workspace.GetBitmap(idx);
   width = bitmap.Width();
@@ -90,15 +92,18 @@ std::vector<float> ReadDepth(const std::filesystem::path& path) {
   return depth_map.GetData();
 }
 
-// (reference, source indices) problems. Honors stereo/patch-match.cfg if present
+// (reference, source indices) problems. Honors stereo/patch-match.cfg if
+// present
 // -- mirroring PatchMatchController::ReadProblems' __all__ / __auto__,N /
 // explicit-list semantics -- else processes every image with auto-selected
 // sources. Source count is capped at `max_src` (best-K aggregation over the top
-// few overlapping views is sufficient and keeps the optimizer fast even when the
-// cfg requests many, e.g. "__auto__, 20").
+// few overlapping views is sufficient and keeps the optimizer fast even when
+// the cfg requests many, e.g. "__auto__, 20").
 std::vector<std::pair<int, std::vector<int>>> BuildProblems(
-    const std::filesystem::path& workspace_path, const Model& model,
-    const std::vector<std::vector<int>>& auto_overlap, int max_src) {
+    const std::filesystem::path& workspace_path,
+    const Model& model,
+    const std::vector<std::vector<int>>& auto_overlap,
+    int max_src) {
   const int num_images = static_cast<int>(model.images.size());
   auto cap = [&](std::vector<int> v) {
     if (static_cast<int>(v.size()) > max_src) v.resize(max_src);
@@ -117,7 +122,8 @@ std::vector<std::pair<int, std::vector<int>>> BuildProblems(
   // rather than throwing out of GetImageIdx and aborting the whole run.
   std::unordered_set<std::string> valid_names;
   valid_names.reserve(num_images);
-  for (int i = 0; i < num_images; ++i) valid_names.insert(model.GetImageName(i));
+  for (int i = 0; i < num_images; ++i)
+    valid_names.insert(model.GetImageName(i));
 
   const std::vector<std::string> lines = ReadTextFileLines(cfg_path);
   std::string ref_name;
@@ -157,7 +163,8 @@ std::vector<std::pair<int, std::vector<int>>> BuildProblems(
       } else if (requested > max_src && !warned_cap) {
         LOG(WARNING) << "The Metal patch-match backend caps source views at "
                      << max_src << " for speed; patch-match.cfg requested "
-                     << requested << " (results may differ from the CUDA path).";
+                     << requested
+                     << " (results may differ from the CUDA path).";
         warned_cap = true;
       }
     } else {
@@ -260,12 +267,12 @@ void RunPatchMatchStereoMetal(const PatchMatchOptions& options,
       std::vector<float> gray = GrayFloat(workspace, s, sw, sh);
       if (sw != width || sh != height) continue;
       src_gray.insert(src_gray.end(), gray.begin(), gray.end());
-      src_k.insert(src_k.end(), model.images[s].GetK(),
-                   model.images[s].GetK() + 9);
-      src_r.insert(src_r.end(), model.images[s].GetR(),
-                   model.images[s].GetR() + 9);
-      src_t.insert(src_t.end(), model.images[s].GetT(),
-                   model.images[s].GetT() + 3);
+      src_k.insert(
+          src_k.end(), model.images[s].GetK(), model.images[s].GetK() + 9);
+      src_r.insert(
+          src_r.end(), model.images[s].GetR(), model.images[s].GetR() + 9);
+      src_t.insert(
+          src_t.end(), model.images[s].GetT(), model.images[s].GetT() + 3);
       ++ns;
     }
     widths[i] = width;
@@ -287,12 +294,27 @@ void RunPatchMatchStereoMetal(const PatchMatchOptions& options,
       // filter_min_ncc=0: the geometric pass needs complete source depth maps;
       // photometrically pre-zeroing them would make cross-checks over-reject.
       const bool ok = EstimateDepthMapMetalFromArrays(
-          width, height, ref_gray.data(), ref_image.GetK(), ref_image.GetR(),
-          ref_image.GetT(), ns, src_gray.data(), src_k.data(), src_r.data(),
-          src_t.data(), (ns + 1) / 2, options.window_radius,
-          options.window_step, sigma_spatial,
-          static_cast<float>(options.sigma_color), depth_min[i], depth_max[i],
-          options.num_iterations, /*filter_min_ncc=*/0.0f, depth.data(),
+          width,
+          height,
+          ref_gray.data(),
+          ref_image.GetK(),
+          ref_image.GetR(),
+          ref_image.GetT(),
+          ns,
+          src_gray.data(),
+          src_k.data(),
+          src_r.data(),
+          src_t.data(),
+          (ns + 1) / 2,
+          options.window_radius,
+          options.window_step,
+          sigma_spatial,
+          static_cast<float>(options.sigma_color),
+          depth_min[i],
+          depth_max[i],
+          options.num_iterations,
+          /*filter_min_ncc=*/0.0f,
+          depth.data(),
           normal.data());
       THROW_CHECK(ok) << "Metal depth estimation failed for "
                       << model.GetImageName(i);
@@ -301,8 +323,7 @@ void RunPatchMatchStereoMetal(const PatchMatchOptions& options,
           depth_map.Set(r, c, depth[static_cast<size_t>(r) * width + c]);
           for (int k = 0; k < 3; ++k) {
             normal_map.Set(
-                r, c, k,
-                normal[(static_cast<size_t>(r) * width + c) * 3 + k]);
+                r, c, k, normal[(static_cast<size_t>(r) * width + c) * 3 + k]);
           }
         }
       }
@@ -310,8 +331,12 @@ void RunPatchMatchStereoMetal(const PatchMatchOptions& options,
     depth_map.Write(photometric_depth_path(i));
     normal_map.Write(photometric_normal_path(i));
     LOG(INFO) << StringPrintf("Photometric depth %d/%d: %s (%dx%d, %d src)",
-                              i + 1, num_images, model.GetImageName(i).c_str(),
-                              width, height, ns);
+                              i + 1,
+                              num_images,
+                              model.GetImageName(i).c_str(),
+                              width,
+                              height,
+                              ns);
   }
 
   // Pass 2 (geometric): stream back the reference + its source depth maps, keep
@@ -329,8 +354,8 @@ void RunPatchMatchStereoMetal(const PatchMatchOptions& options,
 
     if (options.geom_consistency) {
       const float* k9 = model.images[i].GetK();
-      const float ref_inv_k[4] = {1.0f / k9[0], -k9[2] / k9[0], 1.0f / k9[4],
-                                  -k9[5] / k9[4]};
+      const float ref_inv_k[4] = {
+          1.0f / k9[0], -k9[2] / k9[0], 1.0f / k9[4], -k9[5] / k9[4]};
       const float ref_k[4] = {k9[0], k9[2], k9[4], k9[5]};
       std::vector<int> rows(n), cols(n);
       for (int r = 0; r < height; ++r) {
@@ -348,9 +373,10 @@ void RunPatchMatchStereoMetal(const PatchMatchOptions& options,
           static_cast<float>(options.filter_geom_consistency_max_cost);
 
       // Gather every valid source's projection matrices and depth map into
-      // contiguous buffers, then evaluate all sources in ONE fused dispatch that
-      // returns the per-pixel consistent-source count (fewer GPU dispatches and
-      // a single source-depth upload vs one dispatch per source).
+      // contiguous buffers, then evaluate all sources in ONE fused dispatch
+      // that returns the per-pixel consistent-source count (fewer GPU
+      // dispatches and a single source-depth upload vs one dispatch per
+      // source).
       std::vector<float> src_P, src_inv_P, src_depths;
       int ns = 0;
       for (int s : srcs) {
@@ -358,12 +384,15 @@ void RunPatchMatchStereoMetal(const PatchMatchOptions& options,
         std::vector<float> src_depth = ReadDepth(photometric_depth_path(s));
         if (src_depth.size() != n) continue;
         float r_rel[9], t_rel[3], P[12], inv_P[12];
-        ComputeRelativePose(model.images[i].GetR(), model.images[i].GetT(),
-                            model.images[s].GetR(), model.images[s].GetT(),
-                            r_rel, t_rel);
+        ComputeRelativePose(model.images[i].GetR(),
+                            model.images[i].GetT(),
+                            model.images[s].GetR(),
+                            model.images[s].GetT(),
+                            r_rel,
+                            t_rel);
         ComposeProjectionMatrix(model.images[s].GetK(), r_rel, t_rel, P);
-        ComposeInverseProjectionMatrix(model.images[s].GetK(), r_rel, t_rel,
-                                       inv_P);
+        ComposeInverseProjectionMatrix(
+            model.images[s].GetK(), r_rel, t_rel, inv_P);
         src_P.insert(src_P.end(), P, P + 12);
         src_inv_P.insert(src_inv_P.end(), inv_P, inv_P + 12);
         src_depths.insert(src_depths.end(), src_depth.begin(), src_depth.end());
@@ -371,9 +400,9 @@ void RunPatchMatchStereoMetal(const PatchMatchOptions& options,
       }
       if (ns == 0) {
         // No same-resolution source could be loaded, so this reference cannot
-        // be geometrically cross-checked. Honor the geom_consistency contract by
-        // dropping its (unverified) depths rather than writing them through as a
-        // "geometric" map that would pollute stereo_fusion.
+        // be geometrically cross-checked. Honor the geom_consistency contract
+        // by dropping its (unverified) depths rather than writing them through
+        // as a "geometric" map that would pollute stereo_fusion.
         LOG(WARNING) << "No usable source views for geometric consistency of "
                      << model.GetImageName(i) << "; dropping its depths.";
         std::fill(depth.begin(), depth.end(), 0.0f);
@@ -381,10 +410,20 @@ void RunPatchMatchStereoMetal(const PatchMatchOptions& options,
         // Fail loudly on a Metal dispatch error rather than silently writing
         // unfiltered photometric depth as the geometric output.
         std::vector<int> consistent(n, 0);
-        THROW_CHECK(ComputeGeomConsistencyCountMetal(
-            width, height, ref_inv_k, ref_k, src_P.data(), src_inv_P.data(),
-            src_depths.data(), ns, keep_max, rows.data(), cols.data(),
-            depth.data(), static_cast<int>(n), consistent.data()))
+        THROW_CHECK(ComputeGeomConsistencyCountMetal(width,
+                                                     height,
+                                                     ref_inv_k,
+                                                     ref_k,
+                                                     src_P.data(),
+                                                     src_inv_P.data(),
+                                                     src_depths.data(),
+                                                     ns,
+                                                     keep_max,
+                                                     rows.data(),
+                                                     cols.data(),
+                                                     depth.data(),
+                                                     static_cast<int>(n),
+                                                     consistent.data()))
             << "Metal geometric-consistency dispatch failed for "
             << model.GetImageName(i);
         const int min_consistent =

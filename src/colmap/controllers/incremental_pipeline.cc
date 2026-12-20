@@ -399,8 +399,8 @@ void IncrementalPipeline::Run() {
   const size_t num_images = database_cache_->NumImages();
 
   if (emit_progress_stage_) {
-    ProgressReporter::Default().StageStarted(
-        "mapper", static_cast<int64_t>(num_images));
+    ProgressReporter::Default().StageStarted("mapper",
+                                             static_cast<int64_t>(num_images));
   }
 
   IncrementalMapper::Options mapper_options = options_->Mapper();

@@ -125,10 +125,11 @@ class ProgressReporter {
 
 // Throttled liveness emitter for a single long, otherwise progress-silent phase
 // (bundle adjustment, vocab-tree indexing, dense stereo, ...). Construct one at
-// the start of the phase and call Tick() frequently (e.g. each iteration/image);
-// it emits ProgressReporter::Default().Heartbeat(stage, elapsed) at most once per
-// `interval_s`. A no-op when no --progress_format is set. Centralizes the
-// timer + throttle so every phase reports liveness the same way.
+// the start of the phase and call Tick() frequently (e.g. each
+// iteration/image); it emits ProgressReporter::Default().Heartbeat(stage,
+// elapsed) at most once per `interval_s`. A no-op when no --progress_format is
+// set. Centralizes the timer + throttle so every phase reports liveness the
+// same way.
 class HeartbeatThrottle {
  public:
   explicit HeartbeatThrottle(std::string stage, double interval_s = 5.0);

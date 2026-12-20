@@ -65,8 +65,7 @@ int ComputeCpuExtractionThreads(const FeatureExtractionOptions& options) {
     // Conservative typical-photo (4:3) pixel count at the resize cap.
     const uint64_t pixels = static_cast<uint64_t>(eff_size) *
                             (static_cast<uint64_t>(eff_size) * 3 / 4);
-    const int first_octave =
-        options.sift ? options.sift->first_octave : -1;
+    const int first_octave = options.sift ? options.sift->first_octave : -1;
     const uint64_t per_thread = EstimateSiftWorkerBytes(pixels, first_octave);
     constexpr uint64_t kBaseOverheadBytes = 1ull << 30;  // ~1 GB fixed.
     threads = RecommendNumThreadsForMemory(GiBToBytes(options.max_memory_gb),
@@ -583,8 +582,7 @@ class FeatureExtractorController : public Thread {
     run_timer.Start();
 
     ProgressReporter::Default().StageStarted(
-        "feature_extraction",
-        static_cast<int64_t>(image_reader_.NumImages()));
+        "feature_extraction", static_cast<int64_t>(image_reader_.NumImages()));
 
     MaybeRecommendFirstOctave(extraction_options_);
 
