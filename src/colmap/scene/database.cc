@@ -10,6 +10,17 @@
 
 namespace colmap {
 
+std::vector<std::pair<image_pair_t, int>> Database::ReadTwoViewGeometryConfigs()
+    const {
+  std::vector<std::pair<image_pair_t, int>> configs;
+  for (const auto& [pair_id, num_inliers] : ReadTwoViewGeometryNumInliers()) {
+    const auto [image_id1, image_id2] = PairIdToImagePair(pair_id);
+    configs.emplace_back(pair_id,
+                         ReadTwoViewGeometry(image_id1, image_id2).config);
+  }
+  return configs;
+}
+
 std::vector<Database::Factory> Database::factories_ = {&OpenSqliteDatabase};
 
 void Database::Register(Factory factory) {

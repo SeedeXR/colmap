@@ -29,6 +29,8 @@
 
 #pragma once
 
+#include "colmap/scene/two_view_geometry.h"
+
 #include <cstddef>
 #include <string>
 
@@ -39,6 +41,18 @@ namespace colmap {
 // there are fewer than two images. Shared by the automatic reconstructor and
 // the `mapper_advisor` CLI so both feed SelectMapper an identical signal.
 double ComputeViewGraphDensity(int num_images, size_t num_verified_pairs);
+
+// Whether a verified two-view geometry implies camera translation (parallax):
+// every type except no geometry (UNDEFINED, DEGENERATE, WATERMARK) and pure
+// rotation as far as the matcher can tell (PANORAMIC, PLANAR_OR_PANORAMIC).
+// PLANAR_OR_PANORAMIC is an undecided homography, so a moving camera over a
+// purely planar scene can also have no parallax pairs. MULTIPLE (only with
+// multiple_models matching) is ambiguous and counted as parallax: for this
+// warning-only signal a missed warning is cheaper than a false one. A database
+// with geometric pairs but none with parallax is therefore likely a static
+// (e.g. tripod 360) capture -- or a planar-only scene -- that SfM may not
+// triangulate, whichever mapper runs.
+bool TwoViewGeometryHasParallax(int config);
 
 // Which SfM mapper to run. Mirrors the AutomaticReconstructionController Mapper
 // enum (INCREMENTAL | GLOBAL | HIERARCHICAL) without depending on it.

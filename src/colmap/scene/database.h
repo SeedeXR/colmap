@@ -189,6 +189,12 @@ class Database {
   virtual std::vector<std::pair<image_pair_t, int>>
   ReadTwoViewGeometryNumInliers() const = 0;
 
+  // Read the configuration type of all image pairs that have an entry in the
+  // `two_view_geometry` table with at least one inlier match. The default
+  // reads each geometry; implementations may override with a cheaper query.
+  virtual std::vector<std::pair<image_pair_t, int>> ReadTwoViewGeometryConfigs()
+      const;
+
   // Add new rig and return its database identifier. If `use_rig_id`
   // is false a new identifier is automatically generated.
   virtual rig_t WriteRig(const Rig& rig, bool use_rig_id = false) = 0;

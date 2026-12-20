@@ -843,6 +843,13 @@ TEST_P(ParameterizedDatabaseTests, TwoViewGeometry) {
             ImagePairToPairId(image_id1, image_id2));
   EXPECT_EQ(pair_ids_and_num_inliers[0].second,
             two_view_geometry.inlier_matches.size());
+  const std::vector<std::pair<image_pair_t, int>> configs =
+      database->ReadTwoViewGeometryConfigs();
+  ASSERT_EQ(configs.size(), 1);
+  EXPECT_EQ(configs[0].first, ImagePairToPairId(image_id1, image_id2));
+  EXPECT_EQ(configs[0].second, two_view_geometry.config);
+  // The base-class fallback (used by non-SQLite databases) must agree.
+  EXPECT_EQ(database->Database::ReadTwoViewGeometryConfigs(), configs);
   EXPECT_EQ(database->NumInlierMatches(), 1000);
   database->DeleteInlierMatches(image_id1, image_id2);
   EXPECT_TRUE(database->ExistsTwoViewGeometry(image_id1, image_id2));

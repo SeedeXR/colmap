@@ -34,6 +34,20 @@
 namespace colmap {
 namespace {
 
+TEST(TwoViewGeometryHasParallax, Nominal) {
+  EXPECT_TRUE(TwoViewGeometryHasParallax(TwoViewGeometry::CALIBRATED));
+  EXPECT_TRUE(TwoViewGeometryHasParallax(TwoViewGeometry::UNCALIBRATED));
+  EXPECT_TRUE(TwoViewGeometryHasParallax(TwoViewGeometry::PLANAR));
+  EXPECT_TRUE(TwoViewGeometryHasParallax(TwoViewGeometry::MULTIPLE));
+  EXPECT_TRUE(TwoViewGeometryHasParallax(TwoViewGeometry::CALIBRATED_RIG));
+  EXPECT_FALSE(TwoViewGeometryHasParallax(TwoViewGeometry::PANORAMIC));
+  EXPECT_FALSE(
+      TwoViewGeometryHasParallax(TwoViewGeometry::PLANAR_OR_PANORAMIC));
+  EXPECT_FALSE(TwoViewGeometryHasParallax(TwoViewGeometry::DEGENERATE));
+  EXPECT_FALSE(TwoViewGeometryHasParallax(TwoViewGeometry::WATERMARK));
+  EXPECT_FALSE(TwoViewGeometryHasParallax(TwoViewGeometry::UNDEFINED));
+}
+
 TEST(SelectMapper, VideoAlwaysIncremental) {
   MapperSelectionStats stats;
   stats.num_images = 5000;  // large, but...

@@ -1230,6 +1230,23 @@ class SqliteDatabase : public Database {
     return num_inliers;
   }
 
+  std::vector<std::pair<image_pair_t, int>> ReadTwoViewGeometryConfigs()
+      const override {
+    Sqlite3StmtContext context(sql_stmt_read_two_view_geometry_configs_);
+
+    std::vector<std::pair<image_pair_t, int>> configs;
+    while (SQLITE3_CALL(sqlite3_step(
+               sql_stmt_read_two_view_geometry_configs_)) == SQLITE_ROW) {
+      const image_pair_t pair_id = static_cast<image_pair_t>(
+          sqlite3_column_int64(sql_stmt_read_two_view_geometry_configs_, 0));
+      const int config = static_cast<int>(
+          sqlite3_column_int64(sql_stmt_read_two_view_geometry_configs_, 1));
+      configs.emplace_back(pair_id, config);
+    }
+
+    return configs;
+  }
+
   rig_t WriteRig(const Rig& rig, const bool use_rig_id) override {
     THROW_CHECK(rig.NumSensors() > 0) << "Rig must have at least one sensor";
 
@@ -2047,6 +2064,9 @@ class SqliteDatabase : public Database {
     prepare_sql_stmt(
         "SELECT pair_id, rows FROM two_view_geometries WHERE rows > 0;",
         &sql_stmt_read_two_view_geometry_num_inliers_);
+    prepare_sql_stmt(
+        "SELECT pair_id, config FROM two_view_geometries WHERE rows > 0;",
+        &sql_stmt_read_two_view_geometry_configs_);
 
     //////////////////////////////////////////////////////////////////////////////
     // write_*
@@ -2776,6 +2796,7 @@ class SqliteDatabase : public Database {
   sqlite3_stmt* sql_stmt_read_two_view_geometry_ = nullptr;
   sqlite3_stmt* sql_stmt_read_two_view_geometries_ = nullptr;
   sqlite3_stmt* sql_stmt_read_two_view_geometry_num_inliers_ = nullptr;
+  sqlite3_stmt* sql_stmt_read_two_view_geometry_configs_ = nullptr;
 
   // write_*
   sqlite3_stmt* sql_stmt_next_camera_id_ = nullptr;
