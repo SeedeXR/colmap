@@ -122,13 +122,16 @@ class ONNXModel {
   // memory after a run when less than a third of the device memory is free.
   // For models whose input shapes change from run to run, whose arena
   // otherwise only grows (see CreateRunOptions).
+  // enable_mem_pattern: ONNX Runtime's memory-pattern planner. Disable it for
+  // models where it inflates peak RAM (measured for ALIKED, see aliked.cc).
   ONNXModel(const std::string& model_path,
             int num_threads,
             bool use_gpu,
             const std::string& gpu_index,
             std::shared_ptr<ONNXInferenceLimiter> inference_limiter = nullptr,
             bool allow_session_replicas = true,
-            bool shrink_arena_when_memory_low = false);
+            bool shrink_arena_when_memory_low = false,
+            bool enable_mem_pattern = true);
 
   std::vector<Ort::Value> Run(
       const std::vector<Ort::Value>& input_tensors) const;
@@ -186,6 +189,7 @@ class ONNXModel {
   int cuda_device_id_ = 0;
 #endif
   bool allow_session_replicas_ = true;
+  bool enable_mem_pattern_ = true;
 #ifdef COLMAP_CUDA_ENABLED
   bool shrink_arena_when_memory_low_ = false;
 #endif

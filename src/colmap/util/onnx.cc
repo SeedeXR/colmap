@@ -253,8 +253,10 @@ ONNXModel::ONNXModel(const std::string& model_path,
                      const std::string& gpu_index,
                      std::shared_ptr<ONNXInferenceLimiter> inference_limiter,
                      const bool allow_session_replicas,
-                     const bool shrink_arena_when_memory_low)
+                     const bool shrink_arena_when_memory_low,
+                     const bool enable_mem_pattern)
     : allow_session_replicas_(allow_session_replicas),
+      enable_mem_pattern_(enable_mem_pattern),
 #ifdef COLMAP_CUDA_ENABLED
       shrink_arena_when_memory_low_(shrink_arena_when_memory_low),
 #endif
@@ -293,6 +295,9 @@ void ONNXModel::ConfigureSessionOptions(int num_threads) {
   session_options_.SetGraphOptimizationLevel(
       GraphOptimizationLevel::ORT_ENABLE_ALL);
   session_options_.SetLogSeverityLevel(ORT_LOGGING_LEVEL_FATAL);
+  if (!enable_mem_pattern_) {
+    session_options_.DisableMemPattern();
+  }
 }
 
 void ONNXModel::InitializeSession(const std::string& model_path,
