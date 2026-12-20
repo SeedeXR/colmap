@@ -1589,13 +1589,15 @@ TEST(PatchMatchMetalRealData, NormalQualityVsGolden) {
     int amp = 0;
     while (amp < 3) {
       int ch = std::fgetc(f);
+      if (ch == EOF) break;  // Truncated header: fail the size checks below.
       hdr.push_back(static_cast<char>(ch));
       if (ch == '&') ++amp;
     }
     std::sscanf(hdr.c_str(), "%d&%d&%d&", &gw, &gh, &gc);
     gN.resize(static_cast<size_t>(gw) * gh * gc);
-    std::fread(gN.data(), sizeof(float), gN.size(), f);
+    const size_t num_read = std::fread(gN.data(), sizeof(float), gN.size(), f);
     std::fclose(f);
+    ASSERT_EQ(num_read, gN.size());
   }
   ASSERT_EQ(gw, W);
   ASSERT_EQ(gh, H);
