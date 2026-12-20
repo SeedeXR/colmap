@@ -430,6 +430,22 @@ int RunMapperAdvisor(int argc, char** argv) {
   auto database = Database::Open(*options.database_path);
   const int num_images = static_cast<int>(database->NumImages());
   const size_t num_pairs = database->NumVerifiedImagePairs();
+  size_t num_geometric_pairs = 0;
+  size_t num_parallax_pairs = 0;
+  for (const auto& [pair_id, config] : database->ReadTwoViewGeometryConfigs()) {
+    if (config != TwoViewGeometry::UNDEFINED &&
+        config != TwoViewGeometry::DEGENERATE &&
+        config != TwoViewGeometry::WATERMARK) {
+      ++num_geometric_pairs;
+    }
+    if (TwoViewGeometryHasParallax(config)) {
+      ++num_parallax_pairs;
+    }
+  }
+  // Geometry was verified, yet no pair shows a baseline: a static capture or a
+  // planar-only scene. Unrelated images (only degenerate or watermark pairs)
+  // don't count.
+  const bool likely_static = num_geometric_pairs > 0 && num_parallax_pairs == 0;
   const double density = ComputeViewGraphDensity(num_images, num_pairs);
 
   MapperSelectionStats stats;
@@ -443,6 +459,9 @@ int RunMapperAdvisor(int argc, char** argv) {
               << RecommendedMapperToString(rec.mapper) << "\""
               << ",\"num_images\":" << num_images
               << ",\"verified_image_pairs\":" << num_pairs
+              << ",\"parallax_image_pairs\":" << num_parallax_pairs
+              << ",\"likely_static_capture\":"
+              << (likely_static ? "true" : "false")
               << ",\"view_graph_density\":" << density
               << ",\"is_video\":" << (is_video ? "true" : "false")
               << ",\"rationale\":\"" << JsonEscape(rec.rationale) << "\"}\n";
@@ -451,6 +470,12 @@ int RunMapperAdvisor(int argc, char** argv) {
               << RecommendedMapperToString(rec.mapper) << "\n";
     std::cout << "  Images:             " << num_images << "\n";
     std::cout << "  Verified pairs:     " << num_pairs << "\n";
+    std::cout << "  Parallax pairs:     " << num_parallax_pairs
+              << (likely_static ? "  (none: likely a static capture or a "
+                                  "planar-only scene; SfM needs the camera "
+                                  "to translate)"
+                                : "")
+              << "\n";
     std::cout << "  View-graph density: " << density << "\n";
     std::cout << "  Rationale:          " << rec.rationale << "\n";
     std::cout << "\nRun with: colmap "

@@ -33,6 +33,16 @@
 
 namespace colmap {
 
+bool TwoViewGeometryHasParallax(int config) {
+  // Exclusion list, so any future geometry type with a baseline counts by
+  // default.
+  return config != TwoViewGeometry::UNDEFINED &&
+         config != TwoViewGeometry::DEGENERATE &&
+         config != TwoViewGeometry::PANORAMIC &&
+         config != TwoViewGeometry::PLANAR_OR_PANORAMIC &&
+         config != TwoViewGeometry::WATERMARK;
+}
+
 double ComputeViewGraphDensity(int num_images, size_t num_verified_pairs) {
   if (num_images < 2) {
     return -1.0;
