@@ -34,6 +34,7 @@
 #include "colmap/mvs/model.h"
 #include "colmap/mvs/workspace.h"
 #include "colmap/sensor/bitmap.h"
+#include "colmap/util/file.h"
 #include "colmap/util/timer.h"
 
 #include <algorithm>
@@ -41,6 +42,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -473,8 +475,9 @@ TEST(PatchMatchMetalSweep, RecoversSyntheticGroundTruthDepth) {
   const float normal[3] = {0.0f, 0.0f, -1.0f};  // fronto-parallel.
 
   // Sweep depth over a range bracketing d_gt.
-  std::vector<float> depth_candidates;
   const int kNumDepths = 36;
+  std::vector<float> depth_candidates;
+  depth_candidates.reserve(kNumDepths);
   const float d_lo = 3.5f, d_hi = 7.0f;
   for (int i = 0; i < kNumDepths; ++i) {
     depth_candidates.push_back(d_lo + (d_hi - d_lo) * i / (kNumDepths - 1));
@@ -1129,7 +1132,9 @@ TEST(PatchMatchMetalRealData, SouthBuildingDepthMap) {
   if (!IsPatchMatchMetalAvailable()) {
     GTEST_SKIP() << "Metal not available.";
   }
-  const char* ws = std::getenv("COLMAP_DENSE_WORKSPACE");
+  const std::optional<std::string> ws_opt =
+      GetEnvSafe("COLMAP_DENSE_WORKSPACE");
+  const char* ws = ws_opt ? ws_opt->c_str() : nullptr;
   if (ws == nullptr) {
     GTEST_SKIP() << "set COLMAP_DENSE_WORKSPACE to run the real-data test.";
   }
@@ -1143,8 +1148,8 @@ TEST(PatchMatchMetalRealData, SouthBuildingDepthMap) {
   CachedWorkspace workspace(opts);  // loads bitmaps on demand.
   const Model& model = workspace.GetModel();
 
-  const char* ref_env = std::getenv("COLMAP_REF_IMAGE");
-  const std::string ref_name = ref_env ? ref_env : "P1180141.JPG";
+  const std::string ref_name =
+      GetEnvSafe("COLMAP_REF_IMAGE").value_or("P1180141.JPG");
   const int ref_idx = model.GetImageIdx(ref_name);
   ASSERT_GE(ref_idx, 0) << "reference image not in model: " << ref_name;
 
@@ -1188,9 +1193,12 @@ TEST(PatchMatchMetalRealData, SouthBuildingDepthMap) {
   }
   ASSERT_GT(num_src, 0);
 
-  const char* iters_env = std::getenv("COLMAP_ITERS");
+  const std::optional<std::string> iters_env_opt = GetEnvSafe("COLMAP_ITERS");
+  const char* iters_env = iters_env_opt ? iters_env_opt->c_str() : nullptr;
   const int iters = iters_env ? std::atoi(iters_env) : 5;
-  const char* filt_env = std::getenv("COLMAP_FILTER_MIN_NCC");
+  const std::optional<std::string> filt_env_opt =
+      GetEnvSafe("COLMAP_FILTER_MIN_NCC");
+  const char* filt_env = filt_env_opt ? filt_env_opt->c_str() : nullptr;
   const float filter_min_ncc = filt_env ? std::atof(filt_env) : 0.0f;
   std::vector<float> depth(static_cast<size_t>(W) * H);
   std::vector<float> normal(static_cast<size_t>(W) * H * 3);
@@ -1237,7 +1245,8 @@ TEST(PatchMatchMetalRealData, SouthBuildingDepthMap) {
       secs,
       100.0 * valid / depth.size());
 
-  const char* out = std::getenv("COLMAP_OUT_DEPTH");
+  const std::optional<std::string> out_opt = GetEnvSafe("COLMAP_OUT_DEPTH");
+  const char* out = out_opt ? out_opt->c_str() : nullptr;
   if (out != nullptr) {
     DepthMap dm(W, H, dmin, dmax);
     for (int r = 0; r < H; ++r)
@@ -1315,8 +1324,12 @@ TEST(PatchMatchMetalRealData, GeomConsistencyShrinksOutliers) {
   if (!IsPatchMatchMetalAvailable()) {
     GTEST_SKIP() << "Metal not available.";
   }
-  const char* ws = std::getenv("COLMAP_DENSE_WORKSPACE");
-  const char* gold_dir = std::getenv("COLMAP_GOLDEN_DEPTH_DIR");
+  const std::optional<std::string> ws_opt =
+      GetEnvSafe("COLMAP_DENSE_WORKSPACE");
+  const char* ws = ws_opt ? ws_opt->c_str() : nullptr;
+  const std::optional<std::string> gold_dir_opt =
+      GetEnvSafe("COLMAP_GOLDEN_DEPTH_DIR");
+  const char* gold_dir = gold_dir_opt ? gold_dir_opt->c_str() : nullptr;
   if (ws == nullptr || gold_dir == nullptr) {
     GTEST_SKIP() << "set COLMAP_DENSE_WORKSPACE and COLMAP_GOLDEN_DEPTH_DIR.";
   }
@@ -1333,7 +1346,8 @@ TEST(PatchMatchMetalRealData, GeomConsistencyShrinksOutliers) {
   const int num_src = 4;
   const auto overlap = model.GetMaxOverlappingImages(num_src, 1.0);
   const auto ranges = model.ComputeDepthRanges();
-  const char* iters_env = std::getenv("COLMAP_ITERS");
+  const std::optional<std::string> iters_env_opt = GetEnvSafe("COLMAP_ITERS");
+  const char* iters_env = iters_env_opt ? iters_env_opt->c_str() : nullptr;
   const int iters = iters_env ? std::atoi(iters_env) : 8;
 
   int W = 0, Hh = 0;
@@ -1399,9 +1413,8 @@ TEST(PatchMatchMetalRealData, GeomConsistencyShrinksOutliers) {
     return depth_cache[idx];
   };
 
-  const std::string ref_name = std::getenv("COLMAP_REF_IMAGE")
-                                   ? std::getenv("COLMAP_REF_IMAGE")
-                                   : "P1180141.JPG";
+  const std::string ref_name =
+      GetEnvSafe("COLMAP_REF_IMAGE").value_or("P1180141.JPG");
   const int R = model.GetImageIdx(ref_name);
   ASSERT_GE(R, 0);
 
@@ -1504,8 +1517,12 @@ TEST(PatchMatchMetalRealData, NormalQualityVsGolden) {
   if (!IsPatchMatchMetalAvailable()) {
     GTEST_SKIP() << "Metal not available.";
   }
-  const char* ws = std::getenv("COLMAP_DENSE_WORKSPACE");
-  const char* gold_dir = std::getenv("COLMAP_GOLDEN_NORMAL_DIR");
+  const std::optional<std::string> ws_opt =
+      GetEnvSafe("COLMAP_DENSE_WORKSPACE");
+  const char* ws = ws_opt ? ws_opt->c_str() : nullptr;
+  const std::optional<std::string> gold_dir_opt =
+      GetEnvSafe("COLMAP_GOLDEN_NORMAL_DIR");
+  const char* gold_dir = gold_dir_opt ? gold_dir_opt->c_str() : nullptr;
   if (ws == nullptr || gold_dir == nullptr) {
     GTEST_SKIP() << "set COLMAP_DENSE_WORKSPACE and COLMAP_GOLDEN_NORMAL_DIR.";
   }
@@ -1517,15 +1534,15 @@ TEST(PatchMatchMetalRealData, NormalQualityVsGolden) {
   opts.cache_size = 6.0;
   CachedWorkspace workspace(opts);
   const Model& model = workspace.GetModel();
-  const std::string ref_name = std::getenv("COLMAP_REF_IMAGE")
-                                   ? std::getenv("COLMAP_REF_IMAGE")
-                                   : "P1180141.JPG";
+  const std::string ref_name =
+      GetEnvSafe("COLMAP_REF_IMAGE").value_or("P1180141.JPG");
   const int R = model.GetImageIdx(ref_name);
   ASSERT_GE(R, 0);
   const int num_src = 6;
   const auto overlap = model.GetMaxOverlappingImages(num_src, 1.0);
   const auto ranges = model.ComputeDepthRanges();
-  const char* iters_env = std::getenv("COLMAP_ITERS");
+  const std::optional<std::string> iters_env_opt = GetEnvSafe("COLMAP_ITERS");
+  const char* iters_env = iters_env_opt ? iters_env_opt->c_str() : nullptr;
   const int iters = iters_env ? std::atoi(iters_env) : 8;
 
   int W = 0, H = 0;

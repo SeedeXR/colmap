@@ -11,10 +11,10 @@
 #endif
 
 #include <algorithm>
-#include <cstdlib>
 #include <iostream>
 #include <iterator>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <utility>
 
@@ -318,8 +318,9 @@ void ONNXModel::InitializeSession(const std::string& model_path,
   // under CoreML vs ~1.4 s/image on the CPU provider (legacy model format;
   // the ML Program format below has not been re-measured).
   if (execution_provider_ == ONNXExecutionProvider::COREML) {
-    const char* enable_coreml = std::getenv("COLMAP_ENABLE_COREML");
-    if (enable_coreml == nullptr || enable_coreml[0] != '1') {
+    const std::optional<std::string> enable_coreml =
+        GetEnvSafe("COLMAP_ENABLE_COREML");
+    if (!enable_coreml || enable_coreml->rfind('1', 0) != 0) {
       execution_provider_ = ONNXExecutionProvider::CPU;
     }
   }
